@@ -235,9 +235,9 @@ fn text_change(
         None => own,
     };
     let word = crate::api::name_word;
-    let mut command = format!("tyr diff {} --base {}", word(&name), word(base_rev));
+    let mut command = crate::words!("tyr diff {} --base {}", word(&name), word(base_rev));
     if let Some(h) = &args.head {
-        command.push_str(&format!(" --head {}", word(h)));
+        command = crate::words!("{} --head {}", command, word(h));
     }
     let whole = removed + added <= limit;
     TextChange {

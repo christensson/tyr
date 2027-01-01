@@ -58,7 +58,7 @@ impl App {
             return false;
         }
         f.read_at = now;
-        let why = f.opener.refuses("tui");
+        let why = f.opener.refuses(&"tui".into());
         if why.as_deref() == self.ws.read_only_why() {
             return false;
         }

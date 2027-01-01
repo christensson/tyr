@@ -202,7 +202,13 @@ impl Hub {
 
     /// The command that writes the report `args` of `p` into `name`, run where the server was
     /// started.
-    fn report_command(&self, p: &Project, args: &ReportArgs, skip: bool, name: &str) -> String {
+    fn report_command(
+        &self,
+        p: &Project,
+        args: &ReportArgs,
+        skip: bool,
+        name: &str,
+    ) -> tyr_core::shell::Word {
         let Started {
             global,
             project,

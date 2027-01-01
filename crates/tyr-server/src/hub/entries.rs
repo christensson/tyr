@@ -134,18 +134,23 @@ impl Hub {
     /// Refused when the project that opened this one, or this one's model for another project
     /// `p`, does not let it be written now. `op`: the operation, which the refusal names in the
     /// words of who asks.
-    pub(super) fn may_write(&self, p: &Project, source: Source, op: &str) -> tyr_core::Result<()> {
+    pub(super) fn may_write(
+        &self,
+        p: &Project,
+        source: Source,
+        op: &'static str,
+    ) -> tyr_core::Result<()> {
         let command = match source {
             Source::Mcp => op,
             _ => "webui",
         };
-        match self.refuses(p, command) {
+        match self.refuses(p, &command.into()) {
             Some(why) => Err(tyr_core::err!(ReadOnly, "{why}")),
             None => Ok(()),
         }
     }
 
-    fn refuses(&self, p: &Project, command: &str) -> Option<String> {
+    fn refuses(&self, p: &Project, command: &tyr_core::shell::Word) -> Option<String> {
         if let Some(why) = (self.opened_by.as_ref()).and_then(|o| o.refuses(command)) {
             return Some(why);
         }

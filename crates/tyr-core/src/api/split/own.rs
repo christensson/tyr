@@ -267,7 +267,7 @@ pub(in crate::api) fn to_review(ws: &Workspace, i: usize) -> (usize, Option<Stri
     let hint = waiting.first().map(|(link_type, to, _)| {
         let (from, to) = (ws.name_across(ItemRef::local(i)), ws.name_across(*to));
         let command = crate::api::unlink_command(&from, link_type, &to);
-        format!("one that no longer fits: `{command}`")
+        crate::hint!("one that no longer fits: `{}`", command)
     });
     (waiting.len(), hint)
 }

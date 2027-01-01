@@ -72,7 +72,7 @@ impl Scope {
     pub fn resolve(ws: &Workspace, paths: &[String]) -> Result<Scope> {
         Scope::resolve_or(ws, paths, |name| {
             let word = crate::api::command_word(name);
-            Some(format!("{name} is an item: `tyr show {word}`"))
+            Some(crate::hint!("{name} is an item: `tyr show {}`", word))
         })
     }
 

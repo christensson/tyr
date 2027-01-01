@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::MODEL_NAMES;
+use crate::shell::Word;
 use crate::{Result, bail, err};
 
 /// The name of the index file.
@@ -171,7 +172,7 @@ pub fn still_in(was: &Path, patient: bool) -> Result<PathBuf> {
 
 /// `path` as a command typed where the program runs takes it: relative to the working
 /// directory when below it, else whole; quoted when it holds a space.
-fn typed(path: &Path) -> String {
+fn typed(path: &Path) -> Word {
     let cwd = std::env::current_dir().ok();
     let p = match cwd.as_deref().and_then(|c| path.strip_prefix(c).ok()) {
         Some(r) if !r.as_os_str().is_empty() => r
@@ -184,11 +185,16 @@ fn typed(path: &Path) -> String {
     quoted(&p)
 }
 
-fn quoted(p: &str) -> String {
-    crate::shell::word(p, |p| match p.contains(char::is_whitespace) {
+fn quoted(p: &str) -> Word {
+    crate::shell::word(p, spaced)
+}
+
+/// `p` in quotes when it holds a space.
+fn spaced(p: &str) -> String {
+    match p.contains(char::is_whitespace) {
         true => format!("\"{p}\""),
         false => p.to_string(),
-    })
+    }
 }
 
 /// Read the index file `index` and return the directory of the project it names.
@@ -224,10 +230,13 @@ pub fn read(index: &Path) -> Result<PathBuf> {
     if model_in(&target)?.is_none() {
         bail!(
             Model,
-            "{} names {entry}, which holds no {} (`tyr -C {} init` starts one)",
-            index.display(),
-            MODEL_NAMES[0],
-            typed(&target)
+            "{}",
+            crate::hint!(
+                "{} names {entry}, which holds no {} (`tyr -C {} init` starts one)",
+                index.display(),
+                MODEL_NAMES[0],
+                typed(&target)
+            )
         );
     }
     if crate::store::is_file(&target.join(INDEX_NAME)) {
@@ -350,20 +359,24 @@ fn below_hint(start: &Path, projects: &[String]) -> String {
     let Some(first) = projects.first() else {
         return String::new();
     };
-    let list: Vec<String> = projects.iter().map(|p| quoted(p)).collect();
+    let list: Vec<String> = projects.iter().map(|p| spaced(p)).collect();
     let c = typed(&start.join(first));
     let p = quoted(first);
     if projects.len() == 1 {
-        format!(
-            ". A project lies below, in {}: open it with `tyr -C {c} check`, or write \
-             {INDEX_NAME} to open it from here with `tyr init --index {p}`",
-            list[0]
+        crate::hint!(
+            ". A project lies below, in {}: open it with `tyr -C {} check`, or write \
+             {INDEX_NAME} to open it from here with `tyr init --index {}`",
+            list[0],
+            c,
+            p
         )
     } else {
-        format!(
-            ". Projects lie below, in {}: open one with `tyr -C {c} check`, or write \
-             {INDEX_NAME} to open one from here with `tyr init --index {p}`",
-            list.join(", ")
+        crate::hint!(
+            ". Projects lie below, in {}: open one with `tyr -C {} check`, or write \
+             {INDEX_NAME} to open one from here with `tyr init --index {}`",
+            list.join(", "),
+            c,
+            p
         )
     }
 }
@@ -463,7 +476,7 @@ mod tests {
         };
         fails(&["../outside"], "not a path below the index");
         // The command names the directory as typed where the program runs.
-        let sw = typed(&top.join("sw"));
+        let sw = typed(&top.join("sw")).or_why();
         fails(
             &["sw"],
             &format!("holds no tyr-model.yaml (`tyr -C {sw} init` starts one)"),
@@ -524,7 +537,7 @@ mod tests {
         assert_eq!(projects_below(top), ["sw/reqs"]);
         let e = locate(top).unwrap_err();
         assert_eq!(e.kind, crate::ErrorKind::Model);
-        let c = typed(&top.join("sw/reqs"));
+        let c = typed(&top.join("sw/reqs")).or_why();
         assert!(
             e.message.contains(&format!(
                 "(`init` creates one). A project lies below, in sw/reqs: open it with \
@@ -541,7 +554,7 @@ mod tests {
         }
         assert_eq!(projects_below(top), ["m", "q", "n/o"]);
         let e = locate(top).unwrap_err();
-        let c = typed(&top.join("m"));
+        let c = typed(&top.join("m")).or_why();
         assert!(e.message.contains(&format!(
             "Projects lie below, in m, q, n/o: open one with `tyr -C {c} check`"
         )));

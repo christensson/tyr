@@ -57,7 +57,7 @@ fn groups_text(s: &Styles, groups: &[ReviewGroup]) -> String {
         }
         out.push_str(&format!(
             "    {line}\n    {}\n",
-            s.cmd(&format!("`{}`", g.command))
+            s.cmd(&tyr_core::hint!("`{}`", g.command))
         ));
     }
     out.push('\n');
@@ -172,7 +172,10 @@ impl Text for ReviewResult {
                 };
                 let mut mark = s.dim(&format!("(was {was}{what})"));
                 if let Some(diff) = &l.diff {
-                    mark.push_str(&format!(" what changed: {}", s.cmd(&format!("`{diff}`"))));
+                    mark.push_str(&format!(
+                        " what changed: {}",
+                        s.cmd(&tyr_core::hint!("`{}`", diff))
+                    ));
                 }
                 mark
             } else {
@@ -216,7 +219,7 @@ impl Text for ReviewResult {
                 s.cmd(&format!("({first})"))
             } else {
                 use tyr_core::api::{point_command, unlink_command};
-                s.cmd(&format!(
+                s.cmd(&tyr_core::hint!(
                     "({first}point it at the item meant (`{}`), or remove the link, which ends this trace (`{}`))",
                     point_command(&[l.item.name()], Some(&l.link_type), &target),
                     unlink_command(&l.item.name(), &l.link_type, &target),
@@ -284,7 +287,7 @@ impl Text for ReviewResult {
             out.push_str(&format!(
                 "{} {}\n",
                 e.waiting(&e.project),
-                s.cmd(&format!("(`{}`)", e.command))
+                s.cmd(&tyr_core::hint!("(`{}`)", e.command))
             ));
         }
         out.push_str(&findings_text(s, &self.findings));

@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::create::key::number_prefix;
 use tyr_core::api::create::pattern_prefix;
+use tyr_core::shell::Word;
 
 use crate::api::{self, ApiError};
 use crate::asked::{self, Asked, At};
@@ -329,11 +330,12 @@ fn by_hand(v: &Value) -> Vec<String> {
     }
     for p in n["projects"].as_array().into_iter().flatten() {
         let shown = p["shown"].as_u64().unwrap_or(0);
-        out.push(format!(
+        let command: Word = serde_json::from_value(p["command"].clone()).unwrap_or_default();
+        out.push(tyr_core::hint!(
             "{} has {} to it: run `{}`.",
             p["project"].as_str().unwrap_or(""),
             count(shown, "reference"),
-            p["command"].as_str().unwrap_or("")
+            command
         ));
     }
     out

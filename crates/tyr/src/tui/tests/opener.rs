@@ -30,7 +30,7 @@ impl Opened {
             dir: self.d.path().to_path_buf(),
             vcs: None,
             id: EXT.into(),
-            read_only: why.map(str::to_string),
+            read_only: why.map(tyr_core::shell::Word::plain),
         };
         let ws = Workspace::open(&there, access).unwrap();
         App::new(ws.with_home(Some(home)), Some("CUS-BRK-1")).unwrap()

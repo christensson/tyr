@@ -8,6 +8,8 @@
 use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
+use tyr_core::shell::Word;
+use tyr_core::words;
 
 use crate::api;
 use crate::drafts::{self, Of};
@@ -137,7 +139,7 @@ pub fn ref_args(
 }
 
 /// Quote a word for a shell of the computer with the project when it needs it.
-fn sh(w: &str) -> String {
+fn sh(w: &str) -> Word {
     tyr_core::shell::word(w, posix)
 }
 
@@ -153,22 +155,19 @@ fn posix(w: &str) -> String {
 }
 
 /// The `tyr ref` command that writes the same as `args` (without `expected`).
-pub fn ref_command(args: &Value) -> String {
-    let mut c = vec![
-        "tyr ref".to_string(),
-        sh(args["from"].as_str().unwrap_or("")),
-    ];
+pub fn ref_command(args: &Value) -> Word {
+    let mut c = vec!["tyr ref".into(), sh(args["from"].as_str().unwrap_or(""))];
     for t in args["to"].as_array().into_iter().flatten() {
         c.push(sh(t.as_str().unwrap_or("")));
     }
     for flag in ["list", "table"] {
         if args[flag] == json!(true) && !(flag == "table" && args["columns"].is_array()) {
-            c.push(format!("--{flag}"));
+            c.push(words!("--{flag}"));
         }
     }
     if let Some(cols) = args["columns"].as_array() {
         let cols: Vec<&str> = cols.iter().filter_map(Value::as_str).collect();
-        c.push(format!("--columns {}", sh(&cols.join(","))));
+        c.push(words!("--columns {}", sh(&cols.join(","))));
     }
     for (flag, key) in [
         ("--mention", "mention"),
@@ -179,15 +178,15 @@ pub fn ref_command(args: &Value) -> String {
         ("--after", "after"),
     ] {
         if let Some(v) = args[key].as_str() {
-            c.push(format!("{flag} {}", sh(v)));
+            c.push(words!("{flag} {}", sh(v)));
         }
     }
     for flag in ["limit", "line"] {
         if let Some(n) = args[flag].as_u64() {
-            c.push(format!("--{flag} {n}"));
+            c.push(words!("--{flag} {n}"));
         }
     }
-    c.join(" ")
+    Word::all(&c)
 }
 
 /// The fields of any item type of a project's model (its JSON); none known while it is not read.
@@ -653,7 +652,7 @@ fn refer_form_built(
                     <p class="muted small written-when">{part(move || written_when_saved(kind.get(), &f))}</p>
                 }.into_any()
             } else {
-                view! { <p class="cmd small"><code>{part(move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() })}</code></p> }.into_any()
+                view! { <p class="cmd small"><code>{part(move || match args.get() { Ok(a) => crate::effects::of_form(&ref_command(&a)), Err(e) => e.to_string() })}</code></p> }.into_any()
             }}
             <div class="form-actions">
                 <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title=format!("{action} it (Ctrl+Enter)")
@@ -1007,7 +1006,11 @@ mod tests {
         (sp.after, sp.line) = hs[3].clone();
         let a = ref_args(Kind::Table, "doc.md", None, &sp).unwrap();
         assert_eq!((&a["after"], &a["line"]), (&json!("Tests"), &json!(12)));
-        assert!(ref_command(&a).ends_with(" --after Tests --line 12"));
+        assert!(
+            ref_command(&a)
+                .or_why()
+                .ends_with(" --after Tests --line 12")
+        );
         sp.to = vec!["SW-1".into()];
         let r = ref_args(Kind::Reference, "doc.md", None, &sp).unwrap();
         assert!(r.get("after").is_none() && r.get("line").is_none());
@@ -1191,7 +1194,9 @@ mod tests {
             for kind in [Kind::List, Kind::Table] {
                 let a = ref_args(kind, "N-1", None, &s).unwrap();
                 assert_eq!(a["query_project"].as_str().unwrap_or_default(), project);
-                let said = ref_command(&a).contains(" --query-project demo/oil");
+                let said = ref_command(&a)
+                    .or_why()
+                    .contains(" --query-project demo/oil");
                 assert_eq!(said, !own);
                 let src = block_source(kind, &s, &|_| None, &|_| None).unwrap();
                 assert_eq!(src.contains(" project=\"demo/oil\""), !own, "{src}");

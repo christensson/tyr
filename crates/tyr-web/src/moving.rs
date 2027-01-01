@@ -5,6 +5,8 @@
 
 use crate::prelude::*;
 use serde_json::{Value, json};
+use tyr_core::shell::Word;
+use tyr_core::words;
 use wasm_bindgen::JsCast;
 
 use crate::itemize::{Places, Spot, new_item, shell_word};
@@ -232,9 +234,9 @@ impl Moving {
 }
 
 /// The command that does what `a`, the arguments of `move`, asks for, items named by `name`.
-fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
-    let mut cmd = "tyr move".to_string();
-    let mut add = |flag: &str, v: &str| cmd.push_str(&format!(" {flag}{}", shell_word(v)));
+fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
+    let mut cmd = Word::from("tyr move");
+    let mut add = |flag: &str, v: &str| cmd = words!("{} {flag}{}", cmd, shell_word(v));
     for i in a["items"].as_array().into_iter().flatten() {
         add("", &name(i.as_str().unwrap_or_default()));
     }
@@ -993,7 +995,7 @@ mod tests {
         m.places().into_iter().map(|(_, w)| w).collect()
     }
 
-    fn cmd(m: &Moving) -> String {
+    fn cmd(m: &Moving) -> Word {
         m.args().map(|a| command(&a, &name)).unwrap_or_default()
     }
 

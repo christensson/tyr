@@ -264,7 +264,7 @@ pub(super) fn shown(
         escape(&offered.left_out_words().unwrap_or_default()),
     );
     text("does", does);
-    text("cmd", escape(&cmd));
+    text("cmd", escape(&crate::effects::of_form(&cmd)));
     // The question of Escape and Cancel is beside the buttons, which stay where they are.
     let asks = said == AGAIN;
     text(

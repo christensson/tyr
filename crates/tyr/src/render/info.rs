@@ -3,6 +3,7 @@
 use super::*;
 use tyr_core::api::events::results::Tone;
 use tyr_core::api::how_far::{Kind, Part};
+use tyr_core::shell::Word;
 
 /// The heading of a section of `info`, padded so that the values line up.
 fn heading(s: &Styles, h: &str) -> String {
@@ -76,18 +77,22 @@ impl Text for InfoResult {
             ));
         }
         let waits = (self.review.as_ref()).is_some_and(|r| r.suspect + r.unreviewed > 0);
-        let paths: String = (self.scope.iter().flat_map(|s| &s.paths))
-            .map(|p| format!(" {}", tyr_core::api::command_word(p)))
-            .collect();
+        let mut paths = vec![Word::default()];
+        for p in self.scope.iter().flat_map(|s| &s.paths) {
+            paths.push(tyr_core::api::command_word(p));
+        }
+        let of_paths = |command: &str| tyr_core::hint!("(`tyr {command}{}`)", Word::all(&paths));
         for line in &self.how_far.lines {
             // The command that lists what the line counts.
             let command = match line.kind {
                 Kind::NotRead => Some("(`tyr check`)".to_string()),
                 Kind::Decided => None,
-                Kind::Linked => Some(format!("(`tyr coverage{paths}`)")),
-                Kind::Tested => (self.tested.as_ref()).map(|t| format!("(`{}`)", t.command)),
-                Kind::ToReview => waits.then(|| format!("(`tyr review{paths}`)")),
-                Kind::ToRepair => Some(format!("(`tyr check{paths}`)")),
+                Kind::Linked => Some(of_paths("coverage")),
+                Kind::Tested => {
+                    (self.tested.as_ref()).map(|t| tyr_core::hint!("(`{}`)", t.command))
+                }
+                Kind::ToReview => waits.then(|| of_paths("review")),
+                Kind::ToRepair => Some(of_paths("check")),
             };
             for (k, row) in line.rows.iter().enumerate() {
                 out.push_str(&match k {

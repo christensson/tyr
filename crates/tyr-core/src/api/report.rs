@@ -33,6 +33,7 @@ use crate::diagnostic::{Diagnostic, Severity};
 use crate::graph::ItemRef;
 use crate::review::LinkReview;
 use crate::scan::Project;
+use crate::shell::Word;
 use crate::{Result, bail};
 
 mod change;
@@ -697,7 +698,7 @@ pub struct TextChange {
     pub words: Vec<Words>,
     /// The command that shows the whole diff, when `words` is left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
+    pub command: Option<crate::shell::Word>,
     /// The two texts, of one shown that may hold a code block: its lines are compared, which
     /// `words` does not keep.
     #[serde(skip)]
@@ -1259,11 +1260,11 @@ fn left_out_result<'a>(ws: &Workspace, paths: &'a [String]) -> Option<&'a str> {
 /// commands that read them all.
 fn take_as_events(events: &[String], left: &str, name: &str) -> String {
     let word = super::command_word;
-    let command = |files: &[&str]| -> String {
-        let all: Vec<String> = (files.iter())
-            .map(|f| format!(" --events {}", word(f)))
+    let command = |files: &[&str]| -> Word {
+        let all: Vec<Word> = (files.iter())
+            .map(|f| crate::words!("--events {}", word(f)))
             .collect();
-        format!("`tyr {name}{}`", all.concat())
+        crate::words!("tyr {name} {}", Word::all(&all))
     };
     let mut files: Vec<&str> = events.iter().map(String::as_str).collect();
     // The shell put its files after the last `--events`.
@@ -1278,17 +1279,17 @@ fn take_as_events(events: &[String], left: &str, name: &str) -> String {
         (Some(a), Some(b)) if a == b => {
             let all = format!("{}*{}", a.0, a.1);
             let before = &files[..files.len() - 1];
-            format!(
-                "give the pattern in quotes ({}), or ",
+            crate::hint!(
+                "give the pattern in quotes (`{}`), or ",
                 command(&[before, &[all.as_str()]].concat())
             )
         }
         _ => String::new(),
     };
     files.push(left);
-    format!(
+    crate::hint!(
         "{left} holds no item to {}. To read it as events too, {pattern}give each file \
-         by itself ({})",
+         by itself (`{}`)",
         match name {
             "report" => "report on",
             "info" => "count",

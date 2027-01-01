@@ -235,7 +235,7 @@ impl ReviewView {
     /// with the command that opens it there: `tyr --project ID review --list --tui`.
     pub fn elsewhere_lines(&self) -> Vec<String> {
         (self.elsewhere.iter())
-            .map(|e| format!("{} (`{} --tui`)", e.waiting(&e.project), e.command))
+            .map(|e| tyr_core::hint!("{} (`{} --tui`)", e.waiting(&e.project), e.command))
             .collect()
     }
 

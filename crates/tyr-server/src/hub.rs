@@ -840,7 +840,7 @@ impl Hub {
             vcs,
             id: p.id.clone(),
             // A write's refusal names the web UI started in its own directory.
-            read_only: p.readonly_here().then(|| "webui".to_string()),
+            read_only: p.readonly_here().then(|| "webui".into()),
         }))
         .with_home_workspace(opened)
     }

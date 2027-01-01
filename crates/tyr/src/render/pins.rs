@@ -37,7 +37,7 @@ impl Text for tyr_core::api::pins::PinsResult {
                     false => name,
                 };
                 let why = match p.gone {
-                    true => format!(
+                    true => tyr_core::hint!(
                         "no longer in the project: `tyr unpin {}`",
                         tyr_core::api::name_word(by)
                     ),

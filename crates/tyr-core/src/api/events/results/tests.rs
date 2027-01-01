@@ -277,7 +277,7 @@ fn files_named_from_anywhere_are_found() {
         assert_eq!(r.refused, None);
         assert_eq!(
             r.command,
-            format!("tyr events {} --strict", command_word(name))
+            crate::words!("tyr events {} --strict", command_word(name))
         );
         let row = r.rows.iter().find(|r| r.level == 3).unwrap();
         let path = r.path(&row.file).unwrap();
@@ -549,7 +549,7 @@ fn the_head_says_how_sure_the_results_are() {
     assert_eq!(lines[0], (Tone::Warn, first));
     assert_eq!(lines[1].1, format!("judged 5 min ago; {NOT_THE_EVIDENCE}"));
     assert_eq!(lines[2], (Tone::Failed, r.verdict.clone()));
-    let last = format!("{THE_EVIDENCE} `{}`", r.command);
+    let last = crate::hint!("{THE_EVIDENCE} `{}`", r.command);
     assert_eq!(lines.last().unwrap(), &(Tone::Muted, last));
     // Nothing judged yet: whatever the results hold, no verdict.
     assert_eq!(

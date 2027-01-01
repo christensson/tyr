@@ -279,7 +279,7 @@ fn every_front_end_tells_the_same_of_an_item() {
             ..Default::default()
         };
         let d = diff(&ws, &args).unwrap();
-        crate::render::release_notes(&d, "tyr diff", ("v1", "v2"))
+        crate::render::release_notes(&d, &"tyr diff".into(), ("v1", "v2"))
     };
     // Whether a query for obsolete items too keeps an item in, or one without drops it.
     for text in [notes("true"), notes("!obsolete || obsolete")] {

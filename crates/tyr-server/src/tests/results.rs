@@ -835,9 +835,12 @@ async fn results_are_of_the_version_named() {
         old.results.against
     );
     assert!(
-        old.results.command.ends_with(" --head v1 --strict"),
+        old.results
+            .command
+            .or_why()
+            .ends_with(" --head v1 --strict"),
         "{}",
-        old.results.command
+        old.results.command.or_why()
     );
     assert_eq!((&new.results.version, &old.results.made_on), (&None, &None));
     assert_eq!(new.results.made_on.as_deref(), Some(&commit[..12]));

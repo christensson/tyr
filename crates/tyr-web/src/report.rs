@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use tyr_core::api::flags_in_words;
 use tyr_core::api::wire::{SaveReportArgs, SavedReport};
+use tyr_core::shell::{WHY_NO_COMMAND, Word};
 use tyr_core::written::Form;
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -99,7 +100,7 @@ struct Ready {
     size: String,
     says: Option<String>,
     uncommitted: bool,
-    command: String,
+    command: Word,
 }
 
 /// How much `bytes` are: "812 bytes", "412 kB", "3.5 MB".
@@ -139,9 +140,9 @@ fn download(address: &str, name: &str) {
 /// The report `r` handed to the browser as a file.
 fn saved(r: SavedReport) -> Result<Ready, String> {
     let Some(address) = file_of(&r.text) else {
-        let c = r.command;
-        return Err(format!(
-            "The browser can't make a file of it. The same on the command line: `{c}`"
+        return Err(tyr_core::hint!(
+            "The browser can't make a file of it. The same on the command line: `{}`",
+            r.command
         ));
     };
     download(&address, &r.name);
@@ -387,15 +388,25 @@ fn save(form: Form, making: RwSignal<Option<Form>>, saves: Callback<Form>) -> An
 /// What is said of a report made. Whether the browser kept it the page can't know, so the link
 /// stands by: a click the browser always follows, also where the report took long to make.
 fn ready(r: Ready) -> AnyView {
-    let command = r.command.clone();
+    let same = match r.command.text().map(str::to_string) {
+        Some(command) => {
+            let shown = command.clone();
+            view! {
+                <div class="same"><p class="muted">"The same on the command line, where tyr webui was started:"</p>
+                    <code>{shown}</code>
+                    <button type="button" class="sm" title="Copy the command" on:click=move |_| copy(&command, "the command")>{icon(Icon::Copy)}"Copy"</button></div>
+            }
+            .into_any()
+        }
+        None => view! { <p class="muted">{WHY_NO_COMMAND}" The file made here is the same."</p> }
+            .into_any(),
+    };
     view! {
         <p>"Ready: "<b>{r.name.clone()}</b>{format!(", {}. Your browser puts it with its downloads.", r.size)}</p>
         <p>"Nothing there? "<a href=r.address download=r.name>"Save it again"</a></p>
         {r.says.map(|s| view! { <p>{format!("The report says: {s}")}</p> })}
         {r.uncommitted.then(|| view! { <p>"Made with uncommitted changes: it can't be made again from a commit."</p> })}
-        <div class="same"><p class="muted">"The same on the command line, where tyr webui was started:"</p>
-            <code>{r.command}</code>
-            <button type="button" class="sm" title="Copy the command" on:click=move |_| copy(&command, "the command")>{icon(Icon::Copy)}"Copy"</button></div>
+        {same}
     }
     .into_any()
 }

@@ -2,6 +2,8 @@
 //! from and to, and what is chosen and typed, as its draft keeps it.
 
 use super::*;
+use tyr_core::shell::Word;
+use tyr_core::words;
 
 /// A place in a draft: its word and line (`after 12`), read with less code than its type.
 mod at_words {
@@ -453,17 +455,17 @@ impl Asking {
 }
 
 /// The command that does what `a`, arguments of `edit_doc`, asks for.
-pub(super) fn command(a: &Value) -> String {
+pub(super) fn command(a: &Value) -> Word {
     let word = |k: &str| match &a[k] {
-        Value::Number(n) => Some(n.to_string()),
+        Value::Number(n) => Some(words!("{n}")),
         v => v.as_str().map(shell_word),
     };
-    let mut cmd = format!("tyr doc {}", word("file").unwrap_or_default());
+    let mut cmd = words!("tyr doc {}", word("file").unwrap_or_default());
     for k in [
         "move", "add", "replace", "with", "line", "before", "after", "under", "to",
     ] {
         if let Some(v) = word(k) {
-            cmd.push_str(&format!(" --{k} {v}"));
+            cmd = words!("{} --{k} {}", cmd, v);
         }
     }
     cmd

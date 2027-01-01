@@ -282,9 +282,12 @@ fn line_now(
         ),
         _ => bail!(
             Conflict,
-            "the list or table on line {line} of {rel} moved, and {} there read the same: nothing written, since it is not known which was meant (`tyr ref {} --remove --line N` removes the one on line N)",
-            same.len(),
-            super::command_word(rel)
+            "{}",
+            crate::hint!(
+                "the list or table on line {line} of {rel} moved, and {} there read the same: nothing written, since it is not known which was meant (`tyr ref {} --remove --line N` removes the one on line N)",
+                same.len(),
+                super::command_word(rel)
+            )
         ),
     }
 }
@@ -402,10 +405,13 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         if e.kind == crate::ErrorKind::NotFound && !args.to.is_empty() && args.line.is_none() {
             crate::err!(
                 NotFound,
-                "{} has no reference to {} (`tyr show {}` lists what refers to it)",
-                args.from,
-                args.to.join(", "),
-                super::name_word(&args.to[0])
+                "{}",
+                crate::hint!(
+                    "{} has no reference to {} (`tyr show {}` lists what refers to it)",
+                    args.from,
+                    args.to.join(", "),
+                    super::name_word(&args.to[0])
+                )
             )
         } else {
             e
@@ -467,9 +473,12 @@ fn place_of(ws: &Workspace, args: &RefArgs) -> Result<(std::path::PathBuf, Strin
         let i = match ws.resolve_own(&args.from, "write references in") {
             Err(e) if e.kind == crate::ErrorKind::NotFound && looks_like_a_file => bail!(
                 NotFound,
-                "no item and no file '{}'; start a document with `tyr doc {} --add TITLE`",
-                args.from,
-                super::name_word(&args.from)
+                "{}",
+                crate::hint!(
+                    "no item and no file '{}'; start a document with `tyr doc {} --add TITLE`",
+                    args.from,
+                    super::name_word(&args.from)
+                )
             ),
             r => r?,
         };
@@ -729,9 +738,12 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 Some(k) => Some(k),
                 None => bail!(
                     InvalidInput,
-                    "{name} has no key to find in the text; give the text that names it, `tyr ref {from} {name} --mention TEXT`, or list it: `tyr ref {from} {name} --list`",
-                    name = w.item(t).short_id(),
-                    from = super::name_word(&args.from)
+                    "{}",
+                    crate::hint!(
+                        "{name} has no key to find in the text; give the text that names it, `tyr ref {from} {name} --mention TEXT`, or list it: `tyr ref {from} {name} --list`",
+                        name = w.item(t).short_id(),
+                        from = super::name_word(&args.from)
+                    )
                 ),
             }
         }
@@ -752,10 +764,13 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         if e.kind == crate::ErrorKind::NotFound && mention.is_some() {
             crate::err!(
                 NotFound,
-                "{}; give the text that names it, `tyr ref {from} {to} --mention TEXT`, or list the item: `tyr ref {from} {to} --list`",
-                e.message,
-                from = super::name_word(&args.from),
-                to = super::name_word(&args.to[0])
+                "{}",
+                crate::hint!(
+                    "{message}; give the text that names it, `tyr ref {from} {to} --mention TEXT`, or list the item: `tyr ref {from} {to} --list`",
+                    message = e.message,
+                    from = super::name_word(&args.from),
+                    to = super::name_word(&args.to[0])
+                )
             )
         } else {
             e

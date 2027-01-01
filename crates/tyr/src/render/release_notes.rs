@@ -5,15 +5,16 @@
 use tyr_core::api::diff::narrow::InQuery;
 use tyr_core::api::diff::{DiffResult, ItemChange, ItemDiff, TextDiff};
 use tyr_core::api::report::DiffMarks;
+use tyr_core::shell::Word;
 use tyr_core::written::{cell, field_line, marked, title_and_name};
 
 /// `r`, a diff by a query, as Markdown. `made_by`: the command; `between`: the versions as the
 /// user named them.
-pub fn release_notes(r: &DiffResult, made_by: &str, between: (&str, &str)) -> String {
+pub fn release_notes(r: &DiffResult, made_by: &Word, between: (&str, &str)) -> String {
     let mut out = comment(&[
         "A draft of release notes, to be edited. It is no evidence: `tyr report` makes that."
             .to_string(),
-        format!("Made by: {made_by}"),
+        format!("Made by: {}", made_by.or_why()),
     ]);
     out.push_str(&format!(
         "# {}\n\n",

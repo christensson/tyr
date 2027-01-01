@@ -528,11 +528,14 @@ pub(super) fn diff_given(
             // A version given where the item goes (`tyr diff HEAD~1`): say where it goes.
             None if vcs.show(r).is_ok() => bail!(
                 NotFound,
-                "no item '{r}' in the project, nor among the items changed between {} and {}; \
+                "{}",
+                crate::hint!(
+                    "no item '{r}' in the project, nor among the items changed between {} and {}; \
                  '{r}' is a version: compare with it by `tyr diff --base {}`",
-                base.label,
-                head.label,
-                super::name_word(r)
+                    base.label,
+                    head.label,
+                    super::name_word(r)
+                )
             ),
             None => bail!(
                 NotFound,

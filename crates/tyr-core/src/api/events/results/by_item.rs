@@ -130,7 +130,11 @@ fn other_texts(
             let more = of.0.is_none().then(|| {
                 let (name, rev) = (command_word(&of_now.name()), command_word(rev));
                 let at = (now.home_id()).map_or(String::new(), |id| format!("--project {id} "));
-                format!(": `tyr {at}diff {name} --base {rev}` shows what changed")
+                crate::hint!(
+                    ": `tyr {at}diff {} --base {}` shows what changed",
+                    name,
+                    rev
+                )
             });
             let line = format!(
                 "this verdict is for another text of {} than the one shown here{}",

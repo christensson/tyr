@@ -6,7 +6,7 @@ use crate::latest::Latest;
 use crate::state::TypeOf;
 use tyr_core::api::heading_and_rest;
 use tyr_core::api::wire::FindArgs;
-use tyr_core::shell;
+use tyr_core::shell::{self, Word};
 
 /// The splits offered, the one taken, what becomes of each block, and the items it makes.
 #[derive(Clone)]
@@ -792,7 +792,7 @@ fn body() -> AnyView {
         let a = args();
         if let Some(items) = a["items"].as_array() {
             let (t, f) = (ty.get(), file.get_value());
-            return format!(
+            return tyr_core::words!(
                 "tyr create {t} {} --from items.json   ({} items)",
                 tyr_core::api::name_word(&f),
                 items.len()
@@ -2249,7 +2249,7 @@ fn show_answer(sel: String) {
     });
 }
 
-pub(super) fn first_line(s: &str) -> String {
+fn first_line(s: &str) -> String {
     match s.lines().count() {
         0 | 1 => s.to_string(),
         _ => format!("{}…", s.lines().next().unwrap_or("")),
@@ -2257,8 +2257,17 @@ pub(super) fn first_line(s: &str) -> String {
 }
 
 /// `w` as one word for a shell of the computer with the project ([`shell::set_windows`]).
-pub(crate) fn shell_word(w: &str) -> String {
+pub(crate) fn shell_word(w: &str) -> Word {
     shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%#"))
+}
+
+/// A text that may have several lines, for a command: its first line alone, with `…`, which a POSIX
+/// shell runs all the same; for Windows the whole text, or that there is no command (ADR 0075).
+pub(super) fn text_word(text: &str) -> Word {
+    match shell::on_windows() {
+        true => shell_word(text),
+        false => shell_word(&first_line(text)),
+    }
 }
 
 #[cfg(test)]

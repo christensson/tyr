@@ -91,13 +91,14 @@ fn shells_hand_over_the_words_shown() {
             let lines = text.lines().filter(|l| !l.contains("<tyr-item id="));
             lines.map(str::to_string).collect::<Vec<_>>()
         };
-        let line = format!(
+        let line = tyr_core::words!(
             "tyr set R-1 {} --text {}",
             tyr_core::api::flag_word("--title", word),
             tyr_core::api::command_word(&text)
         );
+        let line = line.text().unwrap();
         for (shell, (file, d)) in &all {
-            let out = run(shell, &line, scratch.path())
+            let out = run(shell, line, scratch.path())
                 .current_dir(d.path())
                 .env("PATH", &path)
                 .output()

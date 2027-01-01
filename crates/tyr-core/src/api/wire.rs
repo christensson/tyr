@@ -71,7 +71,7 @@ pub struct SavedReport {
     /// Made with changes that no commit has.
     pub uncommitted: bool,
     /// The command that writes the same file, run where the server was started.
-    pub command: String,
+    pub command: crate::shell::Word,
 }
 
 /// A new item that a place in a file is asked for.

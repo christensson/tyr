@@ -512,7 +512,7 @@ impl Run {
 fn refused(why: String) -> Shown {
     Shown {
         at: crate::point::now(),
-        results: Results::refusal(why, String::new()),
+        results: Results::refusal(why, tyr_core::shell::Word::default()),
         ..Shown::default()
     }
 }

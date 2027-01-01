@@ -75,6 +75,24 @@ impl Drawn for String {
     }
 }
 
+/// As [`of_form`] says it.
+impl Drawn for tyr_core::shell::Word {
+    fn drawn(self) -> AnyView {
+        of_form(&self).into_any()
+    }
+}
+
+/// The command of a form, which writes the same: where there is none, why.
+pub fn of_form(command: &tyr_core::shell::Word) -> String {
+    match command.text() {
+        Some(text) => text.to_string(),
+        None => format!(
+            "{} This form writes it as it is.",
+            tyr_core::shell::WHY_NO_COMMAND
+        ),
+    }
+}
+
 impl Drawn for &'static str {
     fn drawn(self) -> AnyView {
         self.into_any()

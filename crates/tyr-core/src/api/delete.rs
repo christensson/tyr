@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::{ItemSummary, Workspace};
 use crate::edit::Which;
 use crate::graph::ItemRef;
+use crate::shell::Word;
 use crate::{Result, bail};
 
 mod released;
@@ -353,7 +354,7 @@ fn unknown(why: &str) -> String {
 
 /// Why the items `held`, each in the tag beside it, are not deleted, and what to do; `words`:
 /// the items as the call named them, with its flags.
-fn refuse_released(ws: &Workspace, held: &[(usize, String)], words: &str) -> String {
+fn refuse_released(ws: &Workspace, held: &[(usize, String)], words: &Word) -> String {
     /// How many items of a tag are named.
     const NAMED: usize = 10;
     let mut tags: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -380,14 +381,15 @@ fn refuse_released(ws: &Workspace, held: &[(usize, String)], words: &str) -> Str
         (_, true) => "obsolete already: leave it there".to_string(),
         ([i], _) => {
             let word = super::command_word(&name(ws.summary(*i)));
-            format!("retire it (`tyr obsolete {word}`)")
+            crate::hint!("retire it (`tyr obsolete {}`)", word)
         }
         _ => "retire each (`tyr obsolete ITEM`)".to_string(),
     };
-    format!(
-        "{}: {how}{}, or delete all the same (`tyr delete {words} --force`)",
+    crate::hint!(
+        "{}: {how}{}, or delete all the same (`tyr delete {} --force`)",
         said.join("; "),
-        so_that(ws, &items)
+        so_that(ws, &items),
+        words
     )
 }
 
@@ -588,7 +590,7 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
                     Some(j) => name(ws.summary(j)),
                     None => r.file.clone(),
                 };
-                let cmd = format!(
+                let cmd = crate::hint!(
                     "`tyr ref {} --remove {}`",
                     super::name_word(&from),
                     super::name_word(&me)
@@ -602,17 +604,18 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
             }
         }
         let released = released::released(ws, &documents);
-        let words: Vec<String> = args.items.iter().map(|i| super::name_word(i)).collect();
+        let words: Vec<Word> = args.items.iter().map(|i| super::name_word(i)).collect();
         let words = match args.keep_text {
-            true => format!("{} --keep-text", words.join(" ")),
-            false => words.join(" "),
+            true => crate::words!("{} --keep-text", Word::all(&words)),
+            false => Word::all(&words),
         };
         let named = match named.is_empty() {
             true => None,
-            false => Some(format!(
-                "{}: remove those references first ({}), or delete anyway, leaving them dangling (`tyr delete {words} --force`)",
+            false => Some(crate::hint!(
+                "{}: remove those references first ({}), or delete anyway, leaving them dangling (`tyr delete {} --force`)",
                 named.join("; "),
                 removes.join(", "),
+                words
             )),
         };
         // Both at once: one `--force` overrides both.

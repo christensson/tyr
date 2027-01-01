@@ -77,10 +77,14 @@ fn as_tool(cmd: &str, windows: bool) -> Option<String> {
         let words = tyr_core::shell::windows_words(cmd);
         return match words.as_slice() {
             [c, dir, rest @ ..] if c == "-C" => {
-                let server = format!("tyr -C {} mcp", tyr_core::shell::windows_word(dir));
+                let server = tyr_core::words!("tyr -C {} mcp", tyr_core::shell::windows_word(dir));
                 match rest {
-                    [] => Some(server),
-                    rest => Some(format!("{}` on `{server}", as_tool(&plainly(rest), false)?)),
+                    [] => server.text().map(str::to_string),
+                    rest => Some(format!(
+                        "{}` on `{}",
+                        as_tool(&plainly(rest), false)?,
+                        server.text()?
+                    )),
                 }
             }
             words => as_tool(&plainly(words), false),

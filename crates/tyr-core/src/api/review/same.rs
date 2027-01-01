@@ -17,6 +17,7 @@ use crate::graph::{ItemRef, World};
 use crate::model::Model;
 use crate::review::same::{Alone, Change, Past, SmallChange, Then, parts_changed, small, words};
 use crate::review::{LinkReview, fingerprint_in};
+use crate::shell::Word;
 use crate::vcs::{Commit, Vcs};
 use crate::{Result, bail, err};
 
@@ -38,7 +39,7 @@ pub struct ReviewGroup {
     /// Every target, in the order of the project.
     pub targets: Vec<GroupTarget>,
     /// The command that marks its links reviewed.
-    pub command: String,
+    pub command: Word,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -364,7 +365,7 @@ pub(super) fn groups(
         let mut group = crate::model::sha256_hex(held.join("\n").as_bytes());
         group.truncate(16);
         let group = ReviewGroup {
-            command: format!("{tyr} review --group {group}{narrowed}"),
+            command: crate::words!("{} review --group {}{}", tyr, group, narrowed),
             group,
             changes: changes.to_vec(),
             words,
@@ -398,29 +399,29 @@ fn told(w: &World, r: ItemRef) -> bool {
 
 /// `tyr`, with `--project ID` when another project opened this one: what a command that is
 /// run where the user is starts with.
-pub fn tyr_here(ws: &Workspace) -> String {
+pub fn tyr_here(ws: &Workspace) -> Word {
     match ws.home_id() {
-        Some(id) => format!("tyr --project {id}"),
-        None => "tyr".to_string(),
+        Some(id) => crate::words!("tyr --project {id}"),
+        None => Word::plain("tyr"),
     }
 }
 
 /// What narrows the list, as the command line writes it after `--group ID`: a narrowed
 /// list has groups of its own.
-fn narrowed(args: &ReviewArgs) -> String {
-    let mut out: String = (args.items.iter())
-        .map(|i| format!(" {}", command_word(i)))
-        .collect();
+fn narrowed(args: &ReviewArgs) -> Word {
+    // Each with a space before it.
+    let mut all = vec![Word::default()];
+    all.extend(args.items.iter().map(|i| command_word(i)));
     for (flag, value) in [
         ("--link", &args.link_type),
         ("--to", &args.to),
         ("--query", &args.query),
     ] {
         if let Some(v) = value {
-            out.push_str(&format!(" {flag} {}", command_word(v)));
+            all.push(crate::words!("{flag} {}", command_word(v)));
         }
     }
-    out
+    Word::all(&all)
 }
 
 /// The one of `groups` that is named `id`, for its links to be marked: refused when none is,
@@ -442,9 +443,12 @@ pub(super) fn named(
     let gone = || {
         err!(
             Conflict,
-            "{NO_GROUP}{id} any more: a requirement or a link in it changed since it was listed, or the list was narrowed in another way. List again: `{} review --list{}`",
-            tyr_here(ws),
-            narrowed(args)
+            "{}",
+            crate::hint!(
+                "{NO_GROUP}{id} any more: a requirement or a link in it changed since it was listed, or the list was narrowed in another way. List again: `{} review --list{}`",
+                tyr_here(ws),
+                narrowed(args)
+            )
         )
     };
     let found = (groups.into_iter().find(|(g, _)| g.group == id)).ok_or_else(gone)?;
@@ -1318,7 +1322,7 @@ links:
             "{} t.md --query 'type == \"test\"'",
             of_file.group
         ));
-        assert!(of_file.command.ends_with(&ends), "{}", of_file.command);
+        assert!(of_file.command.or_why().ends_with(&ends), "{of_file:?}");
         assert_eq!(
             group(dir, &of_file.group).unwrap_err().kind,
             crate::ErrorKind::Conflict

@@ -74,7 +74,7 @@ pub fn reviewed(ws: &Workspace, item: Option<&str>) -> Result<Reviewed> {
         heading,
         links,
         more: (n > SHOWN).then(|| {
-            format!(
+            crate::hint!(
                 "and {} more: `{} report --section reviews` lists all of the project",
                 n - SHOWN,
                 super::tyr_here(ws)

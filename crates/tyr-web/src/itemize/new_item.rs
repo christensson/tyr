@@ -11,6 +11,8 @@ use tyr_core::api::create::like::look::LikeLook;
 pub(crate) use tyr_core::api::place::At as Spot;
 use tyr_core::api::place::{Heading, Outline, Part as Held, is_title, told_apart};
 use tyr_core::api::wire::{DownstreamArgs, FilesArgs, ForNew, PlacesArgs, Way};
+use tyr_core::shell::Word;
+use tyr_core::words;
 
 /// A heading of the document drawn, of any level.
 #[derive(Clone, Debug, PartialEq)]
@@ -622,42 +624,41 @@ pub(crate) fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<
 }
 
 /// The command `create`'s arguments `a` for one item stand for, a long text shortened to its
-/// first line; `name` gives an item's name for its id.
-pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
+/// first line ([`text_word`]); `name` gives an item's name for its id.
+pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
     let s = |k: &str| a[k].as_str().map(str::to_string);
-    let like = s("like").map(|id| format!("--like {}", shell_word(&name(&id))));
-    let mut cmd = format!("tyr create {}", s("type").or(like).unwrap_or_default());
-    let mut add = |flag: &str, v: &str| {
-        cmd.push_str(&format!(" {flag}{}", shell_word(v)));
-    };
+    let like = s("like").map(|id| words!("--like {}", shell_word(&name(&id))));
+    let of_type = s("type").map(|t| words!("{t}"));
+    let mut cmd = words!("tyr create {}", of_type.or(like).unwrap_or_default());
+    let mut add = |flag: &str, v: Word| cmd = words!("{} {flag}{}", cmd, v);
     if let Some(f) = s("file") {
-        add("", &f);
+        add("", shell_word(&f));
     }
     if let Some(h) = s("under") {
-        add("--under ", &h);
+        add("--under ", shell_word(&h));
     }
     if a["first"] == true {
-        add("", "--first");
+        add("", shell_word("--first"));
     }
     if let Some(p) = s("prose") {
-        add("--prose ", &first_line(&p));
+        add("--prose ", text_word(&p));
     }
     if let Some(l) = a["line"].as_u64() {
-        add("--line ", &l.to_string());
+        add("--line ", shell_word(&l.to_string()));
     }
     for (k, flag) in [("before", "--before "), ("after", "--after ")] {
         if let Some(id) = s(k) {
-            add(flag, &name(&id));
+            add(flag, shell_word(&name(&id)));
         }
     }
     if let Some(t) = s("doc_title") {
-        add("--doc-title ", &t);
+        add("--doc-title ", shell_word(&t));
     }
     if let Some(t) = s("title") {
-        add("--title ", &t);
+        add("--title ", shell_word(&t));
     }
     if let Some(t) = s("text") {
-        add("--text ", &first_line(&t));
+        add("--text ", text_word(&t));
     }
     let list = |k: &str| -> Vec<String> {
         (a[k].as_array().into_iter().flatten())
@@ -665,11 +666,11 @@ pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
             .collect()
     };
     for x in list("fields") {
-        add("-f ", &first_line(&x));
+        add("-f ", text_word(&x));
     }
     for x in list("link") {
         let named = x.split_once('=').map(|(l, id)| format!("{l}={}", name(id)));
-        add("-l ", &named.unwrap_or(x));
+        add("-l ", shell_word(&named.unwrap_or(x)));
     }
     cmd
 }

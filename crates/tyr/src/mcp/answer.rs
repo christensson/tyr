@@ -8,6 +8,7 @@ use crate::render::{Styles, doc_part};
 use tyr_core::api::document::in_parts;
 use tyr_core::api::ops::{self, Kind, Operation, Output};
 use tyr_core::api::{Access, command_word};
+use tyr_core::shell::Word;
 
 /// The largest result a read tool returns, in bytes, since a client would cut a larger one
 /// off or fill its context with it.
@@ -155,8 +156,8 @@ impl Asked {
         if let Output::Show(r) = out {
             let it = &r.summary;
             let project = match it.project.as_ref().or(self.project.as_ref()) {
-                Some(p) => format!("--project {} ", command_word(p)),
-                None => String::new(),
+                Some(p) => tyr_core::words!("--project {} ", command_word(p)),
+                None => Word::default(),
             };
             let size = |v: Value| v.to_string().len();
             let links = size(serde_json::json!([r.links_out, r.links_in]));
@@ -168,15 +169,17 @@ impl Asked {
             ]));
             // No argument makes one item shorter: what is long in it is read elsewhere.
             return if r.data.len() >= links.max(rest) {
-                format!(
-                    "read its text in parts with `tyr {project}doc {} --item-text --from-line {}`",
+                tyr_core::hint!(
+                    "read its text in parts with `tyr {}doc {} --item-text --from-line {}`",
+                    project,
                     command_word(&it.file),
                     it.line
                 )
             } else if links >= rest {
                 let name = it.key.as_ref().unwrap_or(&it.id);
-                format!(
-                    "its links are what is long; list the items at their other end in pieces with `tyr {project}list --linked-to {} --limit 100`",
+                tyr_core::hint!(
+                    "its links are what is long; list the items at their other end in pieces with `tyr {}list --linked-to {} --limit 100`",
+                    project,
                     command_word(name)
                 )
             } else {

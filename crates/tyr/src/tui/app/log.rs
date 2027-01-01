@@ -112,7 +112,7 @@ impl App {
     pub(super) fn elsewhere(&self, f: ItemRef) -> String {
         let sum = self.ws.summary_ref(f);
         let name = sum.key.unwrap_or(sum.short_id);
-        format!(
+        tyr_core::hint!(
             "{name} is in project {}: run `tyr log {}` there for its history",
             sum.project.unwrap_or_default(),
             tyr_core::api::name_word(&name)

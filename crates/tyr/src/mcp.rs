@@ -346,7 +346,7 @@ impl TyrServer {
             let s = tyr_core::api::projects::served(at, locations.clone(), p).map_err(said)?;
             // Read-only from here (`readonly: true`): a write names the tool on a server
             // started in its own directory.
-            let home = s.home_project(op.name);
+            let home = s.home_project(&op.name.into());
             Ok((s.id, s.home, s.dir, home))
         })?;
         let own = r.home.is_none();
@@ -363,7 +363,7 @@ impl TyrServer {
             .map(|h| tyr_core::api::projects::Opener::new(h, &r.dir, locations.clone()));
         let may = || {
             self.may_write(op.name)?;
-            match external.as_ref().and_then(|o| o.refuses(op.name)) {
+            match external.as_ref().and_then(|o| o.refuses(&op.name.into())) {
                 Some(why) => Err(tyr_core::err!(ReadOnly, "{why}")),
                 None => Ok(()),
             }
@@ -409,8 +409,8 @@ impl TyrServer {
 
     /// Refused when the project that opened this one (`--project`) does not let it be changed
     /// from there now.
-    fn may_write(&self, op: &str) -> tyr_core::Result<()> {
-        match self.opened_by.as_ref().and_then(|o| o.refuses(op)) {
+    fn may_write(&self, op: &'static str) -> tyr_core::Result<()> {
+        match self.opened_by.as_ref().and_then(|o| o.refuses(&op.into())) {
             Some(why) => Err(tyr_core::err!(ReadOnly, "{why}")),
             None => Ok(()),
         }
@@ -443,7 +443,7 @@ impl TyrServer {
                 // Marked `readonly: true` in the opened project's model: not written from
                 // here, `--write-externals` or not.
                 // A read-only server says its own reason (`--readonly`), as everywhere.
-                if let Some(command) = home.as_ref().and_then(|h| h.read_only.as_deref())
+                if let Some(command) = home.as_ref().and_then(|h| h.read_only.as_ref())
                     && self.access == Access::ReadWrite
                     && op.writes(args)
                 {

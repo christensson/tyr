@@ -40,5 +40,5 @@ impl Text for ObsoleteResult {
 
 /// How the links of `from` to `old` are pointed at another item, in brackets.
 fn own_command(from: &[String], old: &str) -> String {
-    format!(" (`{}`)", tyr_core::api::point_command(from, None, old))
+    tyr_core::hint!(" (`{}`)", tyr_core::api::point_command(from, None, old))
 }

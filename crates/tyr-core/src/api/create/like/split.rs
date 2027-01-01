@@ -873,7 +873,11 @@ fn not_there(ws: &Workspace, i: usize, piece: &str, name: &str) -> crate::Error 
     if solid(&it.data).contains(&solid(piece)) {
         return err!(
             NotFound,
-            "that text is in {name}, but with other spaces or line breaks; give it as `tyr show {word}` does"
+            "{}",
+            crate::hint!(
+                "that text is in {name}, but with other spaces or line breaks; give it as `tyr show {}` does",
+                word
+            )
         );
     }
     if let Some(f) = it
@@ -889,7 +893,11 @@ fn not_there(ws: &Workspace, i: usize, piece: &str, name: &str) -> crate::Error 
     }
     err!(
         NotFound,
-        "that text is not in the text of {name}; give it as written in the file (`tyr show {word}`), references included"
+        "{}",
+        crate::hint!(
+            "that text is not in the text of {name}; give it as written in the file (`tyr show {}`), references included",
+            word
+        )
     )
 }
 

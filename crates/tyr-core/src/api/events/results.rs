@@ -24,7 +24,9 @@ use crate::api::how_far::{Groups, Tested};
 use crate::api::{Workspace, command_word};
 use crate::diagnostic::{Code, Severity};
 use crate::disk::{Stamp, racy};
+use crate::shell::Word;
 use crate::store::Stands;
+use crate::words;
 
 mod by_item;
 mod naming;
@@ -58,7 +60,7 @@ pub struct Results {
     /// What it was judged by: "against the project as it is now", or "at v0.9 (…): …".
     pub against: String,
     /// The command whose output is the evidence.
-    pub command: String,
+    pub command: Word,
     /// What is open ([`open`]) with what the model excuses, then the problems, notes and files
     /// read, then what is not open: so each item and target judged is in a row.
     pub rows: Vec<OpenRow>,
@@ -200,7 +202,7 @@ pub fn check_version(ws: &Workspace, args: &ResultsArgs) -> crate::Result<()> {
 
 impl Results {
     /// Those of files that cannot be judged, and why.
-    pub fn refusal(why: String, command: String) -> Results {
+    pub fn refusal(why: String, command: Word) -> Results {
         Results {
             refused: Some(why),
             command,
@@ -261,7 +263,10 @@ impl Results {
         if part {
             out.push((Tone::Warn, WHOLE_RUN.to_string()));
         }
-        out.push((Tone::Muted, format!("{THE_EVIDENCE} `{}`", self.command)));
+        out.push((
+            Tone::Muted,
+            crate::hint!("{THE_EVIDENCE} `{}`", self.command),
+        ));
         out
     }
 
@@ -421,7 +426,7 @@ impl Shown {
                 alert: may_be("alert")?,
                 counts: list("counts")?.iter().map(text).collect::<Option<_>>()?,
                 against: text(&v["against"])?,
-                command: text(&v["command"])?,
+                command: serde_json::from_value(v.get("command")?.clone()).ok()?,
                 version: may_be("version")?,
                 other_text: may_be("other_text")?,
                 made_on: may_be("made_on")?,
@@ -593,7 +598,7 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
     let names = super::labels(judged, &found).into_iter().map(|(n, _)| n);
     let files = names.zip(found.into_iter().map(|(p, _)| p)).collect();
     let (rows, open) = rows(judged, &r);
-    let mut tested = Tested::of(judged, &r, String::new());
+    let mut tested = Tested::of(judged, &r, Word::default());
     tested.groups = Groups::of(&rows);
     let shown = Results {
         refused: None,
@@ -613,7 +618,7 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
             Some(h) => judged_line(h).trim_start_matches("judged ").to_string(),
             None => AGAINST_NOW.to_string(),
         },
-        command: String::new(),
+        command: Word::default(),
         tested: Some(tested),
         version: r.head.as_ref().map(|h| h.rev.clone()),
         other_text: None,
@@ -627,19 +632,19 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
 }
 
 /// `tyr events PATH… --strict`, from the directory the UI was started in.
-pub(crate) fn command(ws: &Workspace, args: &ResultsArgs) -> String {
-    let named: Vec<String> = (args.paths.iter())
+pub(crate) fn command(ws: &Workspace, args: &ResultsArgs) -> Word {
+    let named: Vec<Word> = (args.paths.iter())
         .map(|p| p.trim())
         .filter(|p| !p.is_empty())
         .map(command_word)
         .collect();
     let project = ws.home_id().map(|id| format!("--project {id} "));
     let head = args.head.as_deref().map(command_word);
-    format!(
+    words!(
         "tyr {}events {}{} --strict",
         project.unwrap_or_default(),
-        named.join(" "),
-        head.map_or(String::new(), |h| format!(" --head {h}")),
+        Word::all(&named),
+        head.map_or(Word::default(), |h| words!(" --head {}", h)),
     )
 }
 

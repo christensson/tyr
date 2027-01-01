@@ -549,7 +549,7 @@ impl Outline {
         crate::sort::by_key(&mut close, |(d, _)| *d);
         if close.is_empty() {
             return match self.headings().next() {
-                Some(_) => format!(
+                Some(_) => crate::hint!(
                     "; `tyr doc {} --outline` shows them",
                     crate::api::name_word(&self.file)
                 ),

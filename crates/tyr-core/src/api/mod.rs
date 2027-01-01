@@ -72,7 +72,8 @@ use crate::model::Model;
 use crate::model::shared::Texts;
 use crate::resolver::{self, Located, Locations};
 use crate::scan::{Item, Keep, Project};
-use crate::{Result, bail};
+use crate::shell::Word;
+use crate::{Result, bail, words};
 
 /// Version of the operations' argument and result formats. Raised when a change could
 /// break a client.
@@ -483,7 +484,7 @@ pub struct Home {
     /// command that makes the change in that project's own directory, after `tyr -C DIR`
     /// (`set SW-1 --title T`, `tui`). The project is then opened read-only, and a write
     /// is refused naming that command ([`projects::read_only_here`]).
-    pub read_only: Option<String>,
+    pub read_only: Option<Word>,
 }
 
 /// How a workspace was opened ([`Workspace::as_opened`]).
@@ -665,7 +666,7 @@ impl Workspace {
     /// its pins are that project's list (ADR 0032).
     pub fn with_home(mut self, home: Option<Home>) -> Workspace {
         let why = (home.as_ref()).and_then(|h| {
-            let command = h.read_only.as_deref()?;
+            let command = h.read_only.as_ref()?;
             let root = &self.project().model.root;
             Some(projects::read_only_here(&h.id, root, command))
         });
@@ -963,7 +964,7 @@ impl Workspace {
                 // for this one, `--project ID ` for an external, where its links are
                 // reviewed: a review here refuses them), its name there, and its name here
                 // (`ID:KEY` for an external's).
-                let mut from: Vec<(String, String, String)> = w
+                let mut from: Vec<(Word, String, String)> = w
                     .edges(me)
                     .iter()
                     .filter(|e| {
@@ -973,14 +974,14 @@ impl Workspace {
                         let m = w.member(e.other.project)?;
                         let name = crate::graph::key_or_short(m.project, w.item(e.other));
                         Some(match (e.other.project, w.ids[e.other.project]) {
-                            (0, _) | (_, None) => (String::new(), name.clone(), name),
+                            (0, _) | (_, None) => (Word::plain("tyr"), name.clone(), name),
                             (_, Some(id)) => {
                                 (self.tyr_in(id), name.clone(), format!("{id}:{name}"))
                             }
                         })
                     })
                     .collect();
-                from.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
+                from.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.text().cmp(&b.0.text())));
                 from.dedup();
                 let me = crate::graph::key_or_short(self.project(), it);
                 match from.as_slice() {
@@ -989,24 +990,24 @@ impl Workspace {
                         // Seen from the external, this item is one of its externals': named
                         // with this project's id, as a key there may name its own item.
                         let to = match self.project().model.id.as_deref() {
-                            Some(id) if !there.is_empty() => format!("{id}:{me}"),
+                            Some(id) if there.text() != Some("tyr") => format!("{id}:{me}"),
                             _ => me.clone(),
                         };
-                        out.push(format!(
+                        out.push(crate::hint!(
                             "warning[suspect-link]: the link from {shown} to {me} is suspect now \
-                             (`tyr {there}review {} --to {}` once it is checked)",
+                             (`{} review {} --to {}` once it is checked)",
+                            there,
                             name_word(one),
                             name_word(&to)
                         ))
                     }
                     many => {
-                        // This project's first: an empty `there` sorts first.
-                        let mut theres: Vec<&str> =
-                            many.iter().map(|(t, _, _)| t.as_str()).collect();
-                        theres.sort();
+                        // This project's first: `tyr` alone sorts first.
+                        let mut theres: Vec<&Word> = many.iter().map(|(t, _, _)| t).collect();
+                        theres.sort_by_key(|t| t.text());
                         theres.dedup();
                         let lists: Vec<String> = (theres.iter())
-                            .map(|there| format!("`tyr {there}review --list`"))
+                            .map(|there| crate::hint!("`{} review --list`", *there))
                             .collect();
                         let names: Vec<&str> = many.iter().map(|(_, _, n)| n.as_str()).collect();
                         out.push(format!(
@@ -1758,19 +1759,16 @@ impl Workspace {
         self.access
     }
 
-    /// The words after `tyr` that run a command in external project `id` from this one:
-    /// `--project ID `, or `-C DIR ` (its own directory) for one this project's model marks
-    /// `readonly: true`, where `--project` would refuse a write.
-    pub fn tyr_in(&self, id: &str) -> String {
+    /// What runs a command in external project `id` from this one: `tyr --project ID`, or
+    /// `tyr -C DIR` (its own directory) for one this project's model marks `readonly: true`,
+    /// where `--project` would refuse a write.
+    pub fn tyr_in(&self, id: &str) -> Word {
         let own = (self.project().model.readonly_external(id))
             .then(|| self.snapshot().external(id)?.location.as_ref())
             .flatten();
         match own {
-            Some(l) => {
-                let words = projects::in_own_directory(&l.path, "");
-                format!("{} ", words.strip_prefix("tyr ").unwrap_or(&words))
-            }
-            None => format!("--project {id} "),
+            Some(l) => projects::in_own_directory(&l.path, &Word::plain("")),
+            None => words!("tyr --project {id}"),
         }
     }
 
@@ -2161,7 +2159,7 @@ impl Workspace {
     /// item by its id.
     pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {
         self.resolve_own_hinted(reference, what, |project, _| {
-            format!("do it there (`tyr {}`)", self.tyr_in(project).trim_end())
+            crate::hint!("do it there (`{}`)", self.tyr_in(project))
         })
     }
 
@@ -2281,8 +2279,11 @@ fn compare_hash(name: &str, now: String, expected: &str) -> Result<()> {
     if now != expected {
         bail!(
             Conflict,
-            "{name}{CHANGED_SINCE_READ} (its hash is {now}, not {expected}); read it again with `tyr show {}`",
-            name_word(name)
+            "{}",
+            crate::hint!(
+                "{name}{CHANGED_SINCE_READ} (its hash is {now}, not {expected}); read it again with `tyr show {}`",
+                name_word(name)
+            )
         );
     }
     Ok(())
@@ -2597,7 +2598,7 @@ pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
 /// `text` as one word of a command that a hint names: as it is, or quoted for the shells of
 /// this computer ([`crate::shell::word`]); for a POSIX shell in single quotes only where double
 /// ones would let it read the text (`$`, a quote).
-pub fn command_word(text: &str) -> String {
+pub fn command_word(text: &str) -> Word {
     crate::shell::word(text, posix_word)
 }
 
@@ -2615,66 +2616,72 @@ const PLAIN: &str = "/._-+:@%,";
 
 /// `text` as one word of a command whose hint never quoted it: as it is, and on Windows as
 /// [`command_word`] writes it.
-pub fn name_word(text: &str) -> String {
+pub fn name_word(text: &str) -> Word {
     crate::shell::word(text, str::to_string)
 }
 
 /// `flag=value` of a command, the value as [`command_word`] writes it.
-pub fn flag_word(flag: &str, value: &str) -> String {
+pub fn flag_word(flag: &str, value: &str) -> Word {
     crate::shell::joined(flag, value, posix_word)
 }
 
 /// `words` of a command that a hint names, each written by [`command_word`], as its
 /// operands: after a `--` when one begins with `-`, which would be read as a flag.
-pub fn operands<W: AsRef<str>>(words: &[W]) -> String {
-    let flag = |w: &W| {
-        let w = w.as_ref().strip_prefix("--% ").unwrap_or(w.as_ref());
+pub fn operands<'a>(words: impl IntoIterator<Item = &'a Word>) -> Word {
+    let all: Vec<&Word> = words.into_iter().collect();
+    let flag = |w: &&Word| {
+        let w = w.text().unwrap_or_default();
+        let w = w.strip_prefix("--% ").unwrap_or(w);
         w.trim_start_matches(['"', '\'']).starts_with('-')
     };
-    let all: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
-    match words.iter().any(flag) {
-        true => format!("-- {}", all.join(" ")),
-        false => all.join(" "),
+    let words = Word::all(all.iter().copied());
+    match all.iter().any(flag) {
+        true => words!("-- {}", words),
+        false => words,
     }
+}
+
+/// Whether [`operands`] has written a `--`, after which nothing is a flag.
+fn ends_flags(operands: &Word) -> bool {
+    operands.text().is_some_and(|w| w.starts_with("-- "))
 }
 
 /// The command that points the links of `from` to `old`, of `link_type` when given, at another
 /// item, `NEW` for the user to fill in.
-pub fn point_command(from: &[String], link_type: Option<&str>, old: &str) -> String {
+pub fn point_command(from: &[String], link_type: Option<&str>, old: &str) -> Word {
     point_at_command(from, link_type, "NEW", old)
 }
 
 /// [`point_command`] with the item the links are to point at.
-pub fn point_at_command(from: &[String], link_type: Option<&str>, to: &str, old: &str) -> String {
+pub fn point_at_command(from: &[String], link_type: Option<&str>, to: &str, old: &str) -> Word {
     let words = from.iter().map(String::as_str).chain(link_type).chain([to]);
-    let words: Vec<String> = words.map(command_word).collect();
+    let words: Vec<Word> = words.map(command_word).collect();
     let words = operands(&words);
     let old = match old.starts_with('-') {
         true => flag_word("--instead-of", old),
-        false => format!("--instead-of {}", command_word(old)),
+        false => words!("--instead-of {}", command_word(old)),
     };
-    // After a `--` nothing is a flag.
-    match words.starts_with("-- ") {
-        true => format!("tyr link {old} {words}"),
-        false => format!("tyr link {words} {old}"),
+    match ends_flags(&words) {
+        true => words!("tyr link {} {}", old, words),
+        false => words!("tyr link {} {}", words, old),
     }
 }
 
 /// The command that gives `from` a link of `link_type` to `to`, one that needs a review where
 /// the type is `reviewed`.
-pub fn link_command(from: &str, link_type: &str, to: &str, reviewed: bool) -> String {
+pub fn link_command(from: &str, link_type: &str, to: &str, reviewed: bool) -> Word {
     let words = operands(&[from, link_type, to].map(command_word));
-    match (reviewed, words.starts_with("-- ")) {
-        (false, _) => format!("tyr link {words}"),
-        (true, false) => format!("tyr link {words} --unreviewed"),
-        (true, true) => format!("tyr link --unreviewed {words}"),
+    match (reviewed, ends_flags(&words)) {
+        (false, _) => words!("tyr link {}", words),
+        (true, false) => words!("tyr link {} --unreviewed", words),
+        (true, true) => words!("tyr link --unreviewed {}", words),
     }
 }
 
 /// The command that removes the link of `link_type` that `from` has to `to`.
-pub fn unlink_command(from: &str, link_type: &str, to: &str) -> String {
+pub fn unlink_command(from: &str, link_type: &str, to: &str) -> Word {
     let words = [from, link_type, to].map(command_word);
-    format!("tyr unlink {}", operands(&words))
+    words!("tyr unlink {}", operands(&words))
 }
 
 #[cfg(test)]

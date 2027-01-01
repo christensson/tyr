@@ -10,6 +10,8 @@ use crate::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tyr_core::api::link::asking::{LinkAsk, Linked, LinksArgs};
+use tyr_core::shell::Word;
+use tyr_core::words;
 use wasm_bindgen::JsCast;
 
 use crate::api::ApiError;
@@ -538,22 +540,22 @@ fn links_asked(ids: Vec<String>, links: Links, old: &str, to: &str) -> Option<Li
 }
 
 /// The command that points the links of the items `l` at `to`, or removes them.
-fn point_command(names: &[String], l: &Linked, to: Option<&str>) -> String {
+fn point_command(names: &[String], l: &Linked, to: Option<&str>) -> Word {
     let old = l.to.full_name();
     match to {
         Some(to) => {
             let cmd = link_command("link", names, &l.link_type, to);
-            format!("{cmd} --instead-of {}", shell_word(&old))
+            words!("{} --instead-of {}", cmd, shell_word(&old))
         }
         None => link_command("unlink", names, &l.link_type, &old),
     }
 }
 
 /// `tyr link` or `unlink` of several items: named by a query, since it takes one source.
-fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> String {
-    let rest = format!("{} {}", shell_word(link), shell_word(to));
+fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> Word {
+    let rest = words!("{} {}", shell_word(link), shell_word(to));
     if let [one] = names {
-        return format!("tyr {verb} {} {rest}", shell_word(one));
+        return words!("tyr {verb} {} {}", shell_word(one), rest);
     }
     let cut = if names.len() > 6 { 3 } else { names.len() };
     let some: Vec<String> = names[..cut].iter().map(|n| format!("\"{n}\"")).collect();
@@ -562,7 +564,7 @@ fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> String {
         false => String::new(),
     };
     let q = format!("key in [{}{more}]", some.join(", "));
-    format!("tyr {verb} -q {} {rest}", shell_word(&q))
+    words!("tyr {verb} -q {} {}", shell_word(&q), rest)
 }
 
 /// The first `n` of `names`, and how many more there are.
@@ -575,16 +577,16 @@ fn some_names<S: AsRef<str>>(names: &[S], total: usize, n: usize) -> String {
 }
 
 /// The command that does what the form does, the items cut short when they are many.
-fn command(verb: &str, names: &[String], rest: &str) -> String {
-    let mut cmd = format!("tyr {verb}");
+fn command(verb: &str, names: &[String], rest: &Word) -> Word {
+    let mut cmd = words!("tyr {verb}");
     let cut = if names.len() > 6 { 3 } else { names.len() };
     for n in &names[..cut] {
-        cmd.push_str(&format!(" {}", shell_word(n)));
+        cmd = words!("{} {}", cmd, shell_word(n));
     }
     if cut < names.len() {
-        cmd.push_str(&format!(" … ({} items)", names.len()));
+        cmd = words!("{} … ({} items)", cmd, names.len());
     }
-    format!("{cmd} {rest}")
+    words!("{} {}", cmd, rest)
 }
 
 /// `set`'s answer about one item in the shape of the one about several.
@@ -1118,7 +1120,7 @@ fn form() -> AnyView {
             </div>
             {part(move || (c.mode.get() == Mode::Set).then(|| lacking_lines(&common.get(), types, leave_out)))}
             {part(move || writes.get().map(|_| view! {
-                <pre class="cmd">{names.with(|n| match asked.get() {
+                <pre class="cmd">{names.with(|n| crate::effects::of_form(&match asked.get() {
                     Some(a) => command("set", n, &shell_word(&a.arg)),
                     None => match old.get().filter(|_| !adds()) {
                         Some(l) => {
@@ -1128,10 +1130,10 @@ fn form() -> AnyView {
                         None => {
                             let cmd = link_command("link", n, &c.link.get(), &to_name());
                             // Of several, `tyr link` records none by itself.
-                            if n.len() == 1 { cmd + " --unreviewed" } else { cmd }
+                            if n.len() == 1 { words!("{} --unreviewed", cmd) } else { cmd }
                         }
                     },
-                })}</pre>
+                }))}</pre>
             }))}
             // Move has buttons of its own.
             <div class="form-actions" hidden=move || c.mode.get() == Mode::Move && crate::moving::many_open()>
@@ -1604,11 +1606,11 @@ mod tests {
         assert_eq!(look, write);
         let names: Vec<String> = (1..=32).map(|n| format!("SYS-{n}")).collect();
         assert_eq!(
-            command("set", &names, "status=done"),
+            command("set", &names, &"status=done".into()),
             "tyr set SYS-1 SYS-2 SYS-3 … (32 items) status=done"
         );
         assert_eq!(
-            command("set", &names[..2], "a=b"),
+            command("set", &names[..2], &"a=b".into()),
             "tyr set SYS-1 SYS-2 a=b"
         );
     }

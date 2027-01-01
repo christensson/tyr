@@ -40,7 +40,7 @@ use tyr_core::api::{self, Access, At, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
-use tyr_core::shell;
+use tyr_core::shell::{self, Word};
 use tyr_core::written::Form;
 
 /// The allocator on Linux, whichever C library tyr is built for (ADR 0072): musl's has one lock
@@ -499,7 +499,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     // An external this project's model marks `readonly: true` (`--project`): why a write
     // there is refused, for the commands that write without an operation's check.
     let read_only = (home.as_ref()).and_then(|h| {
-        let command = h.read_only.as_deref()?;
+        let command = h.read_only.as_ref()?;
         Some(api::projects::read_only_here(&h.id, &dir, command))
     });
     // A server asks that model again before each write; one started here while the project is
@@ -811,8 +811,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             tui_text_only(f)?;
             if let Some(p) = &a.project {
                 bail!(
-                    "--tui shows this project's items; open the other project's TUI instead: `tyr --project {} tui`",
-                    api::name_word(p)
+                    "{}",
+                    tyr_core::hint!(
+                        "--tui shows this project's items; open the other project's TUI instead: `tyr --project {} tui`",
+                        api::name_word(p)
+                    )
                 );
             }
             let ws = open(access(a.readonly))?;
@@ -938,11 +941,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Review(a) if a.tui => {
             tui_text_only(f)?;
             if !a.list && !a.targets.is_empty() {
-                let words: Vec<String> = a.targets.iter().map(|t| api::name_word(t)).collect();
+                let words: Vec<Word> = a.targets.iter().map(|t| api::name_word(t)).collect();
+                let words = Word::all(&words);
                 bail!(
-                    "`tyr review {}` marks links reviewed; to open them in the terminal UI, list them: `tyr review --list {} --tui`",
-                    words.join(" "),
-                    words.join(" ")
+                    "{}",
+                    tyr_core::hint!(
+                        "`tyr review {}` marks links reviewed; to open them in the terminal UI, list them: `tyr review --list {} --tui`",
+                        words,
+                        words
+                    )
                 );
             }
             let ws = open(access(a.readonly))?;
@@ -1802,8 +1809,8 @@ fn tui_mouse(no_mouse: bool) -> bool {
 
 /// The command line `args` (after `tyr`) as words to run in another directory: without
 /// `--project ID` and `-C DIR`, each word quoted for a shell where it needs it.
-fn command_elsewhere(args: &[String]) -> String {
-    let mut out: Vec<String> = Vec::new();
+fn command_elsewhere(args: &[String]) -> Word {
+    let mut out: Vec<Word> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -1813,18 +1820,26 @@ fn command_elsewhere(args: &[String]) -> String {
             // `-CDIR` is left as it is: a value such as `--title -Cold` would look the same.
             _ if a.starts_with("--project=") => {}
             "--" => {
-                out.push(a.clone());
+                out.push("--".into());
                 out.extend(it.by_ref().map(|w| shell_word(w)));
             }
             _ => out.push(shell_word(a)),
         }
     }
-    out.join(" ")
+    Word::all(&out)
 }
 
 /// `w` as one word for a shell: as it is, or in quotes.
-fn shell_word(w: &str) -> String {
+fn shell_word(w: &str) -> Word {
     shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%"))
+}
+
+/// The command line this tyr was started with; lossy: a path that is no Unicode is one here too.
+fn as_given() -> Word {
+    let given: Vec<Word> = (shell::arguments().iter().skip(1))
+        .map(|a| shell_word(&a.to_string_lossy()))
+        .collect();
+    tyr_core::words!("tyr {}", Word::all(&given))
 }
 
 /// Read-only when asked for, else read-write.
@@ -2120,7 +2135,7 @@ fn run_project(
                         };
                         out(&format!(
                             "\n{}\n",
-                            s.dim(&format!(
+                            s.dim(&tyr_core::hint!(
                                 "no items yet: make one of its text with `tyr create TYPE {} --prose TEXT`",
                                 shell_word(p)
                             ))
@@ -2138,8 +2153,9 @@ fn run_project(
                     let arg = shell_word(p);
                     out(&format!(
                         "\n{}\n",
-                        s.dim(&format!(
-                            "`tyr doc {arg} --outline` shows the headings and prose too"
+                        s.dim(&tyr_core::hint!(
+                            "`tyr doc {} --outline` shows the headings and prose too",
+                            arg
                         ))
                     ))?;
                 }
@@ -2669,13 +2685,20 @@ fn run_project(
                 match seen.as_slice() {
                     [] => {}
                     [(target, short)] => eprintln!(
-                        "hint: what changed in {} since {short}, the version reviewed: `{}`",
-                        target.full_name(),
-                        review::diff_command(ws, target, short)
+                        "{}",
+                        tyr_core::hint!(
+                            "hint: what changed in {} since {short}, the version reviewed: `{}`",
+                            target.full_name(),
+                            review::diff_command(ws, target, short)
+                        )
                     ),
                     [(target, short), ..] => eprintln!(
-                        "hint: what changed in a target since the version its row names: `{tyr} diff TARGET --base VERSION`, such as `{}`",
-                        review::diff_command(ws, target, short)
+                        "{}",
+                        tyr_core::hint!(
+                            "hint: what changed in a target since the version its row names: `{} diff TARGET --base VERSION`, such as `{}`",
+                            tyr,
+                            review::diff_command(ws, target, short)
+                        )
                     ),
                 }
             }
@@ -2747,20 +2770,13 @@ fn run_project(
             };
             if a.markdown {
                 // Lossy: a path that is no Unicode is one here too.
-                let given: Vec<String> = (shell::arguments().iter().skip(1))
-                    .map(|a| shell_word(&a.to_string_lossy()))
-                    .collect();
                 let since = match &args.commit {
                     Some(c) => format!("the version before {c}"),
                     None => args.base.clone().unwrap_or_else(|| r.base.label.clone()),
                 };
                 let to = (args.commit.clone().or(args.head.clone()))
                     .unwrap_or_else(|| r.head.label.clone());
-                let notes = crate::render::release_notes(
-                    &r,
-                    &format!("tyr {}", given.join(" ")),
-                    (&since, &to),
-                );
+                let notes = crate::render::release_notes(&r, &as_given(), (&since, &to));
                 out(&notes)?;
                 return Ok(ExitCode::SUCCESS);
             }
@@ -3121,13 +3137,18 @@ fn query_hint(ws: &Workspace, paths: &[String], asks: Asks) -> Result<()> {
         if looks_like_query && !ws.locate(p).exists() {
             let query = shell::word(p, |p| shell::single_quoted(p, ""));
             let hint = match asks {
-                Asks::Query => format!("To filter with a query, use -q {query}"),
-                Asks::Changes => format!(
-                    "This command takes no query; `tyr diff -q {query}` shows what changed in \
-                     the items it finds"
+                Asks::Query => match query.text() {
+                    Some(query) => format!("To filter with a query, use -q {query}"),
+                    None => format!("To filter with a query, use -q. {}", shell::NO_COMMAND),
+                },
+                Asks::Changes => tyr_core::hint!(
+                    "This command takes no query; `tyr diff -q {}` shows what changed in \
+                     the items it finds",
+                    query
                 ),
-                Asks::Nothing => format!(
-                    "This command takes no query; `tyr list -q {query}` lists the items it finds"
+                Asks::Nothing => tyr_core::hint!(
+                    "This command takes no query; `tyr list -q {}` lists the items it finds",
+                    query
                 ),
             };
             bail!("no file or directory '{p}'. {hint}");
@@ -3145,14 +3166,11 @@ fn init(
 ) -> Result<ExitCode> {
     // Only here: over MCP `force` stays an argument that nothing suggests. The command as
     // given, `-C DIR` and all: elsewhere it would start another model over.
-    let given: Vec<String> = (shell::arguments().iter().skip(1))
-        .map(|a| shell_word(&a.to_string_lossy()))
-        .collect();
-    let over = format!("tyr {} --force", given.join(" "));
     let args = api::init::InitArgs { force, id, index };
     let r = api::init::run_locking(dir, &args, &write_lock).map_err(|mut e| {
         if e.message.contains(api::init::NOT_WRITTEN) {
-            e.message += &format!("\nhint: `{over}` starts over, losing it");
+            e.message +=
+                &tyr_core::hint!("\nhint: `{} --force` starts over, losing it", as_given());
         }
         e
     })?;

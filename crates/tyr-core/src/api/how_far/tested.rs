@@ -40,7 +40,7 @@ pub struct Tested {
     pub(crate) groups: Groups,
     /// The command that lists what is counted.
     #[serde(skip)]
-    pub command: String,
+    pub command: crate::shell::Word,
 }
 
 /// The sources of a run of one type that name the same commit.
@@ -140,7 +140,7 @@ fn alone(ws: &Workspace, t: &TypeSection) -> (BTreeMap<Verdict, usize>, [usize; 
 impl Tested {
     /// The counts of `r`, a run judged whole for `ws` (no query, nothing left out);
     /// `command` lists them.
-    pub(crate) fn of(ws: &Workspace, r: &EventsResult, command: String) -> Tested {
+    pub(crate) fn of(ws: &Workspace, r: &EventsResult, command: crate::shell::Word) -> Tested {
         let model = &ws.project().model;
         // A source stands in the section of each event type it holds.
         let mut places: BTreeMap<(&str, usize), TestedSources> = BTreeMap::new();

@@ -1463,7 +1463,8 @@ fn a_mark_saved_while_a_server_runs_counts() {
         let was = text();
         let (status, answer) = browser("Refused");
         assert_eq!(status, 403, "{answer}");
-        let own = |c: &str| tyr_core::api::projects::in_own_directory(&ext, c);
+        let own =
+            |c: &'static str| tyr_core::api::projects::in_own_directory(&ext, &c.into()).or_why();
         // Read as JSON: a Windows path stands there with its backslashes doubled.
         let refused = body(&answer);
         let said = refused["error"]["message"].as_str().unwrap();
@@ -1739,7 +1740,7 @@ fn webui_shows_the_results_of_the_files_named() {
     let shown = tyr_core::api::events::results::Shown::read(&v).unwrap();
     assert!(shown.results.verdict.starts_with("failed: "), "{v}");
     // The command that gives the evidence is the one to type where it was started.
-    assert!(shown.results.command.contains(" run.log"), "{v}");
+    assert!(shown.results.command.or_why().contains(" run.log"), "{v}");
 
     // The same files, by another name; and none named.
     let same = [&web[..], &["./test-results/run.log", "SW-BRK-1"]].concat();
@@ -1850,7 +1851,10 @@ fn webui_judges_the_files_at_a_version() {
     assert_eq!(status, 200, "{answer}");
     let shown = tyr_core::api::events::results::Shown::read(&body(&answer)["result"]).unwrap();
     assert_eq!(shown.results.version.as_deref(), Some("v1"));
-    assert!(shown.results.command.contains(" --head v1"), "{shown:?}");
+    assert!(
+        shown.results.command.or_why().contains(" --head v1"),
+        "{shown:?}"
+    );
 
     for same in [web(&at("v1")), web(&[])] {
         let again = start(d.path(), runtime.path(), &same, 2);

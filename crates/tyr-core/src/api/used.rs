@@ -137,7 +137,7 @@ fn said_by_home(
                 l.project.as_deref() == Some(pid) && crate::scan::canonical_id(&l.target) == target
             }) {
                 let Some(&t) = there.graph().by_id.get(&target) else {
-                    out.push(format!(
+                    out.push(crate::hint!(
                         "error[dangling-link]: {here}, {from}'s '{}' link points to {name}, \
                          which is gone: link what took its place, or remove the link, which ends \
                          that trace (`{}`)",
@@ -149,7 +149,7 @@ fn said_by_home(
                 let t = &there.project().items[t];
                 if t.obsolete {
                     let to = format!("{pid}:{name}");
-                    out.push(format!(
+                    out.push(crate::hint!(
                         "warning[link-to-obsolete]: {here}, the '{}' link from {from} to {name} \
                          is to an obsolete item: point it at the item that replaced it (`{}`); \
                          without a replacement, removing it (`{}`) ends that trace",
@@ -172,7 +172,7 @@ fn said_by_home(
         suspect.sort();
         match suspect.as_slice() {
             [] => {}
-            [one] => out.push(format!(
+            [one] => out.push(crate::hint!(
                 "warning[suspect-link]: {here}, the link from {one} to {name} is suspect now \
                  (`tyr review {} --to {}` once it is checked)",
                 super::name_word(one),

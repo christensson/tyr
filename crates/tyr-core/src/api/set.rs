@@ -189,11 +189,14 @@ fn not_in_text(ws: &Workspace, it: &crate::scan::Item, old: &str, e: crate::Erro
     match field {
         Some(f) => crate::err!(
             NotFound,
-            "the text to replace is not in the text of {name}; it is in field '{}', which \
+            "{}",
+            crate::hint!(
+                "the text to replace is not in the text of {name}; it is in field '{}', which \
              `replace` does not change (`tyr set {} --field {}=VALUE`)",
-            f.name,
-            super::name_word(&name),
-            f.name
+                f.name,
+                super::name_word(&name),
+                f.name
+            )
         ),
         None => crate::err!(NotFound, "the text to replace is not in the text of {name}"),
     }

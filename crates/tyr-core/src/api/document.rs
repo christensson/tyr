@@ -792,8 +792,8 @@ fn in_an_external(
             };
             let is_its = model.file_type_for(&there).is_some() && crate::store::exists(&there);
             let there = is_its.then(|| model.rel_path(&there))?;
-            Some(format!(
-                "`tyr {}doc {}`",
+            Some(crate::hint!(
+                "`{} doc {}`",
                 ws.tyr_in((*id)?),
                 crate::api::command_word(&there)
             ))
@@ -1121,8 +1121,11 @@ pub(crate) fn check_prose_expected(
     if !same {
         bail!(
             Conflict,
-            "the text in {rel} changed since it was read (no prose there has the hash {e} any more); read it again with `tyr doc {} --outline --format json`",
-            super::name_word(rel)
+            "{}",
+            crate::hint!(
+                "the text in {rel} changed since it was read (no prose there has the hash {e} any more); read it again with `tyr doc {} --outline --format json`",
+                super::name_word(rel)
+            )
         );
     }
     Ok(())

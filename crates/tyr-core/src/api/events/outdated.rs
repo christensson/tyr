@@ -30,7 +30,9 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 use crate::review;
 use crate::scan::{Item, Project};
+use crate::shell::Word;
 use crate::vcs::{Apart, FileStatus, Reads, Vcs};
+use crate::{hint, words};
 
 /// Name at each target that passed the items through a link for which that pass is outdated, each
 /// once.
@@ -506,32 +508,34 @@ impl Judged<'_> {
             };
             let since = *(before.entry(n))
                 .or_insert_with(|| head.vcs.in_history(commit, &head.commit).unwrap_or(false));
-            let mut command = format!("tyr diff {} --base {short}", self.diff_id(then, it));
+            let mut command = words!("tyr diff {} --base {short}", self.diff_id(then, it));
             // The name of the version judged is one of the opened project's history.
             match (self.named(), o.project) {
                 (Some(a), 0) => {
                     let rev = crate::api::command_word(&a.info.rev);
-                    command.push_str(&format!(" --head {rev}"));
+                    command = words!("{} --head {}", command, rev);
                 }
                 (Some(_), _) => {
                     let at = head.commit.get(..12).unwrap_or(&head.commit);
-                    command.push_str(&format!(" --head {at}"));
+                    command = words!("{} --head {}", command, at);
                 }
                 (None, _) => {}
             }
             if o.project > 0 {
                 let id = self.world.ids[o.project].unwrap_or_default();
-                command.push_str(&format!(" --project {id}"));
+                command = words!("{} --project {}", command, id);
             }
             let what = match since {
                 true if all && head.left_out == 0 => {
-                    format!(", so it was deleted since (`{command}`)")
+                    hint!(", so it was deleted since (`{}`)", command)
                 }
-                true => format!(
-                    ", but not every file and project is read here, so whether it was deleted is not known (`{command}`)"
+                true => hint!(
+                    ", but not every file and project is read here, so whether it was deleted is not known (`{}`)",
+                    command
                 ),
-                false => format!(
-                    ", but that commit is not known to come before the version judged (`{command}`)"
+                false => hint!(
+                    ", but that commit is not known to come before the version judged (`{}`)",
+                    command
                 ),
             };
             self.diagnostics[m.diagnostic].message = format!(
@@ -560,9 +564,9 @@ impl Judged<'_> {
     }
 
     /// The command that judges the files given at `rev`.
-    pub(super) fn command(&self, rev: &str) -> String {
+    pub(super) fn command(&self, rev: &str) -> Word {
         let rev = crate::api::name_word(rev);
-        let paths: Vec<String> = (self.paths.iter().map(|p| p.trim()))
+        let paths: Vec<Word> = (self.paths.iter().map(|p| p.trim()))
             .filter(|p| !p.is_empty())
             .map(crate::api::command_word)
             .collect();
@@ -570,8 +574,8 @@ impl Judged<'_> {
         let project = project.unwrap_or_default();
         // A shell may have made the list of a pattern.
         match paths.len() {
-            1..=3 => format!("`tyr events {}{project} --head {rev}`", paths.join(" ")),
-            _ => format!("`tyr events PATH…{project} --head {rev}`"),
+            1..=3 => words!("tyr events {}{} --head {}", Word::all(&paths), project, rev),
+            _ => words!("tyr events PATH…{} --head {}", project, rev),
         }
     }
 

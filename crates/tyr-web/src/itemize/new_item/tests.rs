@@ -326,6 +326,12 @@ fn places_offered_and_sent() {
         command(&p, &name),
         "tyr create req a.md --prose One. --line 3"
     );
+    // For Windows' shells the whole text or nothing: what runs saves no shortened one.
+    let on_windows = |a: &Value| tyr_core::shell::as_on_windows(|| command(a, &name));
+    assert_eq!(on_windows(&p), "tyr create req a.md --prose One. --line 3");
+    assert_eq!(on_windows(&a).text(), None);
+    let said = crate::effects::of_form(&on_windows(&a));
+    assert!(said.starts_with(tyr_core::shell::WHY_NO_COMMAND), "{said}");
     // A heading chosen alone is one to put an item under.
     let b = choosable("Text.\n\n## Limits\n");
     assert_eq!(heading_alone(5, &b[1..]), Some(7));

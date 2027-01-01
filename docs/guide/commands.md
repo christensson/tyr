@@ -104,6 +104,9 @@ project. `events` takes the run's files (or globs) instead, which the scan does 
 shell. On Windows it is written so that PowerShell and `cmd.exe` both read it: words in double
 quotes, and `--%` before one that PowerShell would change, such as a title with `$` or `"`
 (`tyr set SW-1 --title --% "the ""on"" lamp"`). tyr leaves out the `--%` that `cmd.exe` passes on.
+A text of several lines, or one with `|` or `&&` within curly quotes, can't be written for both: a
+sentence then stands in the place of the command (in JSON `null`). Use the terminal UI or the web UI
+there.
 
 **Refusing a change made meanwhile.** Commands that change an item, a document or the model
 take `--expected HASH`: the change is refused when it changed since you read it (see

@@ -301,7 +301,7 @@ fn of_items(ws: &Workspace, args: &ReviewArgs) -> Result<(Vec<Asked>, Vec<Review
                 continue;
             }
             let unreadable = || {
-                Some(format!(
+                Some(crate::hint!(
                     "its mark is no fingerprint (`tyr review {} --to {}` writes one)",
                     command_word(&ws.summary(i).name()),
                     command_word(&ws.summary_ref(mark.target).full_name())
@@ -397,7 +397,7 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
                     Some(LinkReview::Suspect | LinkReview::Unreviewed)
                 )
             });
-            let command = format!(
+            let command = crate::hint!(
                 "`tyr review {} --to {} --link {} --undo`",
                 command_word(&name),
                 command_word(&target),

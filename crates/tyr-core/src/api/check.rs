@@ -666,7 +666,7 @@ pub fn suspect_hint(diagnostics: &[Diagnostic]) -> Option<String> {
     };
     Some(match items.as_slice() {
         [] => head,
-        [one] => format!("{head} (`tyr trace {} --down`)", super::name_word(one)),
+        [one] => crate::hint!("{head} (`tyr trace {} --down`)", super::name_word(one)),
         [first @ .., last] if first.len() < 3 => {
             format!(
                 "{head} (`tyr trace KEY --down` for {}, {last})",

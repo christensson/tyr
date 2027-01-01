@@ -63,7 +63,10 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
                 n => format!("{n} links to it need a review"),
             };
             let word = tyr_core::api::command_word(&old);
-            then.push(format!("{links}: `tyr review --list --to {word}`"));
+            then.push(tyr_core::hint!(
+                "{links}: `tyr review --list --to {}`",
+                word
+            ));
         }
         if !split.read_again.is_empty() {
             then.push(format!("read again: {}", named(&split.read_again)));
@@ -82,9 +85,7 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
                 n => format!("{n} need a review"),
             };
             let word = tyr_core::api::command_word(&old);
-            out.push_str(&s.cmd(&format!(
-                "  {old}'s own links were judged with its old text, {links}: `tyr review {word} --list`\n"
-            )));
+            out.push_str(&s.cmd(&tyr_core::hint!("  {old}'s own links were judged with its old text, {links}: `tyr review {} --list`\n", word)));
             if let Some(how) = &split.own_hint {
                 out.push_str(&format!("    {}\n", s.cmd(how)));
             }

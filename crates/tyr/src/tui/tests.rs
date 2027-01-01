@@ -5946,7 +5946,7 @@ fn a_readonly_external_in_the_tui() {
         format!(
             "CUS-BRK-1 belongs to project tyr/brake-customer-reqs, read-only from this \
              one: change it in its own directory (`{}`)",
-            tyr_core::api::projects::in_own_directory(&ext, "tui")
+            tyr_core::api::projects::in_own_directory(&ext, &"tui".into()).or_why()
         )
     );
 
@@ -5963,7 +5963,7 @@ fn a_readonly_external_in_the_tui() {
     assert!(
         why.ends_with(&format!(
             "(`{}`)",
-            tyr_core::api::projects::in_own_directory(&ext, "tui")
+            tyr_core::api::projects::in_own_directory(&ext, &"tui".into()).or_why()
         )),
         "{why}"
     );

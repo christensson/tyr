@@ -562,7 +562,11 @@ pub(super) fn results() -> AnyView {
     let command = memo(move || {
         shown.with(|v| {
             let r = &v.as_ref().filter(|v| v.at > 0)?.results;
-            r.refused.is_none().then(|| r.command.clone())
+            // None for the button to copy: the line beside it says why.
+            r.command
+                .text()
+                .filter(|_| r.refused.is_none())
+                .map(str::to_string)
         })
     });
     // Offered by the answer shown alone: another version is judged by its own.

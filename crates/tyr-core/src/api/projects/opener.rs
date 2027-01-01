@@ -10,6 +10,7 @@ use crate::disk::Stamp;
 use crate::model::Model;
 use crate::model::shared::{Texts, as_written};
 use crate::resolver::{Locations, locate, model_at_with, model_file_at};
+use crate::shell::Word;
 use crate::{ErrorKind, Result, err};
 
 /// What a model says of a project it, or one it uses, lists under `externals`.
@@ -115,7 +116,7 @@ impl Opener {
 
     /// Why nothing may be written in the project now, if it may not; `command`: what makes the
     /// change in its own directory, as the words after `tyr -C DIR`.
-    pub fn refuses(&self, command: &str) -> Option<String> {
+    pub fn refuses(&self, command: &Word) -> Option<String> {
         match self.says() {
             Ok(Entry::Writable) => (self.started_read_only).then(|| {
                 format!(
@@ -126,7 +127,7 @@ impl Opener {
             }),
             Ok(Entry::Readonly) => Some(read_only_here(&self.id, &self.at, command)),
             Ok(Entry::Gone) => Some(gone(&self.id, &self.at, &self.model_said(), command)),
-            Ok(Entry::Elsewhere(at)) => Some(format!(
+            Ok(Entry::Elsewhere(at)) => Some(crate::hint!(
                 "project '{}' is {} by {} now, not in {}: {} to change it there, or change this \
                  copy in its own directory (`{}`)",
                 self.id,
@@ -164,12 +165,12 @@ const THIS_MODEL: &str = "this project's model";
 
 /// The refusal of a write in project `id`, at `dir`, that the opened project's model listed
 /// when tyr was started, and no longer does.
-pub fn not_listed(id: &str, dir: &Path, command: &str) -> String {
+pub fn not_listed(id: &str, dir: &Path, command: &Word) -> String {
     gone(id, dir, THIS_MODEL, command)
 }
 
-fn gone(id: &str, dir: &Path, model: &str, command: &str) -> String {
-    format!(
+fn gone(id: &str, dir: &Path, model: &str, command: &Word) -> String {
+    crate::hint!(
         "project '{id}' is no longer listed under `externals` in {model}: add it \
          again, or change it in its own directory (`{}`)",
         in_own_directory(dir, command)
@@ -218,24 +219,24 @@ mod tests {
         a("{id: b, path: ../b}");
         let first = b.stamp();
         assert_eq!(says(), Entry::Writable);
-        assert_eq!(b.refuses("tui"), None);
+        assert_eq!(b.refuses(&"tui".into()), None);
         // Of c, only a's own entry counts.
         assert_eq!(opener("c").says().unwrap(), Entry::Writable);
         a("{id: b, path: ../b, readonly: true}");
         assert_ne!(b.stamp(), first);
         assert_eq!(says(), Entry::Readonly);
         assert_eq!(
-            b.refuses("tui"),
-            Some(read_only_here("b", &t.join("b"), "tui"))
+            b.refuses(&"tui".into()),
+            Some(read_only_here("b", &t.join("b"), &"tui".into()))
         );
         a("{id: b, path: ../c}");
         assert_eq!(says(), Entry::Elsewhere(Some(t.join("c"))));
-        let why = b.refuses("tui").unwrap();
+        let why = b.refuses(&"tui".into()).unwrap();
         assert!(
             why.contains("by this project's model now") && why.contains("try again"),
             "{why}"
         );
-        let why = b.clone().opened_here().refuses("tui").unwrap();
+        let why = b.clone().opened_here().refuses(&"tui".into()).unwrap();
         let by = crate::store::shown_dir(&t.join("a"));
         assert!(
             why.contains(&format!("by the model in {by} now"))
@@ -245,16 +246,24 @@ mod tests {
         );
         a("{id: b}");
         assert_eq!(says(), Entry::Elsewhere(None));
-        assert!(b.refuses("tui").unwrap().contains("in no known folder"));
+        assert!(
+            b.refuses(&"tui".into())
+                .unwrap()
+                .contains("in no known folder")
+        );
         a("{id: other, path: ../c}");
         assert_eq!(says(), Entry::Gone);
-        assert!(b.refuses("tui").unwrap().contains("no longer listed"));
+        assert!(
+            b.refuses(&"tui".into())
+                .unwrap()
+                .contains("no longer listed")
+        );
         // Not to be read, with a word of what is wrong; nor there at all.
         a("{id: b, path: ../b, readonly: maybe}");
-        let why = b.refuses("tui").unwrap();
+        let why = b.refuses(&"tui".into()).unwrap();
         assert!(why.starts_with("nothing written in project 'b'"), "{why}");
         std::fs::remove_file(t.join("a/tyr-model.yaml")).unwrap();
-        assert!(b.says().is_err() && b.refuses("tui").is_some());
+        assert!(b.says().is_err() && b.refuses(&"tui".into()).is_some());
         // It lacks a project it takes definitions from: its entries can be read.
         let lacks = |more: &str| {
             let uses = "externals:\n  - {id: lib, path: ../lib, uses: {field_types: [verdict]}}\n";
@@ -269,10 +278,10 @@ mod tests {
 
         let b = opener("b").started_read_only(true);
         assert_eq!(
-            b.refuses("tui"),
-            Some(read_only_here("b", &t.join("b"), "tui"))
+            b.refuses(&"tui".into()),
+            Some(read_only_here("b", &t.join("b"), &"tui".into()))
         );
         a("{id: b, path: ../b}");
-        assert!(b.refuses("tui").unwrap().contains("start it again"));
+        assert!(b.refuses(&"tui".into()).unwrap().contains("start it again"));
     }
 }

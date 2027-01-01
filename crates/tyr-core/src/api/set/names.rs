@@ -54,7 +54,7 @@ pub struct KeyProject {
     /// How many of its references, lists, tables and link texts.
     pub shown: usize,
     /// What writes the new key there.
-    pub command: String,
+    pub command: crate::shell::Word,
 }
 
 /// The words of `text` a key can be, as [`crate::edit::plain_keys`] reads them.
@@ -399,7 +399,7 @@ pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
             out.projects.push(KeyProject {
                 project: id.to_string(),
                 shown: n,
-                command: format!("tyr --project {id} check --fix"),
+                command: crate::words!("tyr --project {id} check --fix"),
             });
         }
     }

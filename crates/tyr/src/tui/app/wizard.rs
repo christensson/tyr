@@ -39,7 +39,11 @@ pub(super) fn key_named(n: &set::KeyNames) -> String {
         }
     }
     for p in &n.projects {
-        out.push_str(&format!("; {} shows it: `{}`", p.project, p.command));
+        out.push_str(&tyr_core::hint!(
+            "; {} shows it: `{}`",
+            p.project,
+            p.command
+        ));
     }
     out
 }

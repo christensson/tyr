@@ -25,10 +25,15 @@ and tyr can't know in which. The two share little:
   for `cmd.exe` the text stays in quotes, so that a `&` in it starts nothing.
 - **The first character of a variable's name stands outside the quotes**: `"%"P"ATH%"`. No variable is
   called that, so nothing is replaced, and a program joins the parts again.
-- **What no form holds is cut off, with `…`**: a second line, which `cmd.exe` would run as a command,
-  and a `|` or `&&` within curly quotes, where PowerShell would start one. The command then visibly
-  lacks something, as the forms of the web UI already shorten a long text, and starts nothing else. Run
-  all the same, it writes the shortened text.
+- **Where no form holds a word, there is no command**: one with a second line, which `cmd.exe` would
+  run as a command, or with a `|` or `&&` within curly quotes, where PowerShell would start one. A
+  sentence stands in its place, which says why and what does the same without a shell: the terminal
+  UI, the web UI, or the form itself. In JSON the command is `null`, and the web UI offers nothing to copy.
+  So the type of a word (`shell::Word`) can't be written by `format!`, only by `words!` and `hint!`,
+  which know of a word that is none: a new hint can't forget it.
+- **No command on Windows holds a shortened text.** The web UI's forms show a text of several lines in
+  their command by its first one and `…`; on Windows there is none then. On Linux and macOS they still
+  do: the command can be selected and run, and saves the shortened text.
 - **The computer with the project decides.** The server says in its greeting whether it runs on
   Windows; the browser app doesn't ask its own system.
 - **One function in the core** (`tyr_core::shell`). Linux and macOS keep the quotes each place had. A
@@ -36,6 +41,8 @@ and tyr can't know in which. The two share little:
 
 ## Alternatives turned down
 
+- **Cut the word off, with `…`.** The command starts nothing else, but run all the same it saves the
+  shortened text, and nobody is told.
 - **A command for each shell, or a setting.** Every hint would be twice as long, or wrong until set.
 - **Single quotes, for PowerShell alone.** What `cmd.exe` makes of them can be another command.
 - **Double quotes alone.** PowerShell runs what stands in `$(…)`, and drops the backticks of a title.

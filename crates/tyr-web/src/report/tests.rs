@@ -119,7 +119,10 @@ fn a_report_is_a_file_and_says_so() {
     assert_eq!(CODE.matches("set_type(").count(), 1);
     assert!(CODE.contains(r#"kind.set_type("application/octet-stream");"#));
     // The text is read twice: into the file, and for how long it is.
-    assert_eq!(CODE.matches(".text").count(), 2);
+    assert_eq!(
+        CODE.replace("command.text()", "").matches(".text").count(),
+        2
+    );
     for part in [
         "let (p, ask) = (s.project(), serde_json::json!(ask));",
         "let asks = Latest::of_view();\n    on_cleanup(drops);",
@@ -184,4 +187,31 @@ fn the_keyboard_stays_in_the_dialog() {
         .split("gives the keyboard back to where it was")
         .nth(1);
     assert!(back.unwrap()[..400].contains("|| report;"));
+}
+
+/// <tyr-item id="5e208e38-3091-4b34-993b-179e2981443a" type="unittest">
+/// Where no command can be written for the shells of Windows, the report made and Results offer
+/// nothing to copy: each has its button from the command's text alone, which is none then.
+/// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_command_is_not_copied() {
+    let button = |code: &str, from: &str, copies: &str| {
+        assert_eq!(code.matches(copies).count(), 1, "{copies}");
+        let (from, copied) = (code.find(from).unwrap(), code.find(copies).unwrap());
+        assert!(from < copied, "{copies}");
+    };
+    button(
+        CODE,
+        "Some(command) => {",
+        "copy(&command, \"the command\")",
+    );
+    assert!(CODE.contains("let same = match r.command.text().map(str::to_string) {"));
+    let results = include_str!("../views/results.rs");
+    button(
+        results,
+        "command.get().map(|c| view! {",
+        "copy(&c, \"the command\")",
+    );
+    assert!(!CODE.contains("or_why") && !results.contains("or_why"));
 }

@@ -2691,11 +2691,12 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
                     crate::check::FIRST_GET_IT
                 );
             }
-            return format!(
+            return crate::hint!(
                 "reference to {}{reads}, which is not in project '{p}' as found here. Is that \
                  copy up to date (`tyr projects` shows where it is and its commit)? If it is, point the \
-                 reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
+                 reference at the item meant, or remove it (`tyr ref {} --remove {}`)",
                 r.target,
+                from,
                 crate::api::name_word(&r.target)
             );
         }
@@ -2718,10 +2719,11 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
     if let Some(hidden) = conflicts.hiding(0, None) {
         return format!("reference to {}{reads}, {hidden}", r.target);
     }
-    format!(
+    crate::hint!(
         "reference to {}{reads}, which no item here has: bring the item back if it was lost, \
-         point the reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
+         point the reference at the item meant, or remove it (`tyr ref {} --remove {}`)",
         r.target,
+        from,
         crate::api::name_word(&r.target)
     )
 }

@@ -523,14 +523,14 @@ fn changed_between(
 /// The line on a model that changed from `base` to `head` (none: the working tree), with the
 /// command that says how: of the whole project, since `diff` of paths does not look at the model.
 fn model_changed_words(ws: &Workspace, base: &str, head: Option<&str>) -> String {
-    let mut command = format!("{} diff", super::review::tyr_here(ws));
+    let mut command = crate::words!("{} diff", super::review::tyr_here(ws));
     if base != "HEAD" || head.is_some() {
-        command.push_str(&format!(" --base {}", crate::api::command_word(base)));
+        command = crate::words!("{} --base {}", command, crate::api::command_word(base));
     }
     if let Some(head) = head {
-        command.push_str(&format!(" --head {}", crate::api::command_word(head)));
+        command = crate::words!("{} --head {}", command, crate::api::command_word(head));
     }
-    format!("The model changed: `{command}` shows how")
+    crate::hint!("The model changed: `{}` shows how", command)
 }
 
 /// What `impact` says when nothing changed: who plans a change asks another command.
@@ -562,7 +562,7 @@ pub(super) fn impact_given(
     let project = there.project();
     let model = &project.model;
     let scope = Scope::resolve_or(there, &args.paths, |name| {
-        Some(format!(
+        Some(crate::hint!(
             "{name} is an item, and impact follows changes already made: \
              `tyr trace {} --down` shows what a change of it would reach",
             crate::api::command_word(name)

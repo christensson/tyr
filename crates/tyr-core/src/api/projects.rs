@@ -13,9 +13,10 @@ use super::version::named::{self, CopyIs, NamedVersion};
 use super::{ExternalState, Workspace};
 use crate::model::{Model, is_project_id};
 use crate::resolver::{self, Locations, PROJECTS_FILE, Registry};
+use crate::shell::Word;
 use crate::store::shown_dir;
 use crate::vcs::{Revision, VcsKind};
-use crate::{Result, bail};
+use crate::{Result, bail, words};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -110,10 +111,13 @@ impl Recorded {
 /// The command that records project `id` at `path` for the checkout in `here`, which comes
 /// before the `path:` of its model; `force` where its file has another entry. It names `here`:
 /// run elsewhere it would write its file there.
-fn record_local(here: &Path, id: &str, path: &str, force: bool) -> String {
+fn record_local(here: &Path, id: &str, path: &str, force: bool) -> Word {
     let force = if force { " --force" } else { "" };
     let path = dir_word(Path::new(path));
-    in_own_directory(here, &format!("projects add --local{force} {id} {path}"))
+    in_own_directory(
+        here,
+        &words!("projects add --local{} {} {}", force, id, path),
+    )
 }
 
 /// The version of a project that the opened one's model names.
@@ -169,10 +173,12 @@ impl ProjectInfo {
     pub fn not_used_words(&self, here: &str) -> Option<String> {
         let (r, id) = (self.not_used.as_ref()?, self.id.as_deref()?);
         let command = record_local(Path::new(here), id, &r.path, false);
-        Some(format!(
+        Some(crate::hint!(
             "{} is recorded in {} but not used, since the `path:` in the model comes first; \
-             to use it here: `{command}`",
-            r.path, r.file
+             to use it here: `{}`",
+            r.path,
+            r.file,
+            command
         ))
     }
 
@@ -476,28 +482,27 @@ impl Served {
     /// For an external: the project that opened it, for [`Workspace::with_home`].
     /// `command`: what a write here would run, as the words after `tyr` (`set SW-1 …`,
     /// `tui`), named in its refusal when this external is read-only.
-    pub fn home_project(&self, command: &str) -> Option<super::Home> {
+    pub fn home_project(&self, command: &Word) -> Option<super::Home> {
         Some(super::Home {
             dir: self.home_dir.clone()?,
             vcs: self.home_vcs,
             id: self.id.clone(),
-            read_only: self.readonly.then(|| command.to_string()),
+            read_only: self.readonly.then(|| command.clone()),
         })
     }
 
     /// Why a write here is refused, when it is: [`read_only_here`] with `command`.
-    pub fn read_only_why(&self, command: &str) -> Option<String> {
+    pub fn read_only_why(&self, command: &Word) -> Option<String> {
         (self.readonly).then(|| read_only_here(&self.id, &self.dir, command))
     }
 }
 
 /// `tyr -C DIR COMMAND`: `command` (the words after `tyr`; none for `tyr -C DIR` alone) run
 /// in the project at `dir`, as its own project, the directory as [`dir_word`] writes it.
-pub fn in_own_directory(dir: &Path, command: &str) -> String {
-    let d = dir_word(dir);
-    match command.trim() {
-        "" => format!("tyr -C {d}"),
-        c => format!("tyr -C {d} {c}"),
+pub fn in_own_directory(dir: &Path, command: &Word) -> Word {
+    match command.text() {
+        Some("") => words!("tyr -C {}", dir_word(dir)),
+        _ => words!("tyr -C {} {}", dir_word(dir), command),
     }
 }
 
@@ -506,7 +511,7 @@ pub fn in_own_directory(dir: &Path, command: &str) -> String {
 /// writes it.
 /// A Windows directory is named without its verbatim `\\?\` prefix where it means the same
 /// without ([`shown_dir`]).
-pub fn dir_word(dir: &Path) -> String {
+pub fn dir_word(dir: &Path) -> Word {
     crate::shell::word(&shown_dir(dir), posix_dir)
 }
 
@@ -530,8 +535,8 @@ fn posix_dir(d: &str) -> String {
 /// The refusal of a write in external project `id`, at `dir`, that the opened project's
 /// model marks `readonly: true`: with the exact command that makes it in that project's own
 /// directory ([`in_own_directory`]), where it is no external (ADR 0013).
-pub fn read_only_here(id: &str, dir: &Path, command: &str) -> String {
-    format!(
+pub fn read_only_here(id: &str, dir: &Path, command: &Word) -> String {
+    crate::hint!(
         "project '{id}' is read-only from this one: its entry under `externals` in this \
          project's model says `readonly: true`; change it in its own directory (`{}`)",
         in_own_directory(dir, command)
@@ -667,7 +672,7 @@ pub struct UsedInstead {
     /// The command that has the recorded one used here; none where the other one was given for
     /// this run, which comes before every file.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
+    pub command: Option<crate::shell::Word>,
 }
 
 impl UsedInstead {
@@ -678,7 +683,7 @@ impl UsedInstead {
             self.path, self.source
         );
         match &self.command {
-            Some(c) => format!("{used}; to use the recorded one here: `{c}`"),
+            Some(c) => crate::hint!("{used}; to use the recorded one here: `{}`", c),
             None => used,
         }
     }
@@ -942,7 +947,7 @@ mod tests {
                 &b.dir,
                 Access::ReadWrite,
                 loc(),
-                b.home_project("set X --title Changed"),
+                b.home_project(&"set X --title Changed".into()),
                 args(&ib),
             )
             .err()
@@ -950,23 +955,23 @@ mod tests {
         assert_eq!(e.kind, crate::ErrorKind::ReadOnly);
         assert_eq!(
             e.message,
-            format!(
+            crate::hint!(
                 "project 'b' is read-only from this one: its entry under `externals` in this \
                  project's model says `readonly: true`; change it in its own directory \
                  (`{}`)",
-                in_own_directory(&b.dir, "set X --title Changed")
+                in_own_directory(&b.dir, &"set X --title Changed".into())
             )
         );
         assert_eq!(
-            b.read_only_why("tui").unwrap(),
-            read_only_here("b", &b.dir, "tui")
+            b.read_only_why(&"tui".into()).unwrap(),
+            read_only_here("b", &b.dir, &"tui".into())
         );
         // Opened with it as its home: read-only, saying why, before any operation.
         let opened = Workspace::open(&b.dir, Access::ReadWrite)
             .unwrap()
-            .with_home(b.home_project("tui"));
+            .with_home(b.home_project(&"tui".into()));
         assert_eq!(opened.access(), Access::ReadOnly);
-        let why = read_only_here("b", &opened.project().model.root, "tui");
+        let why = read_only_here("b", &opened.project().model.root, &"tui".into());
         assert_eq!(opened.read_only_why(), Some(why.as_str()));
         assert!(
             opened
@@ -978,7 +983,9 @@ mod tests {
         // Asked again without the mark: what it was opened with, and never more.
         assert_eq!(opened.clone().with_home(None).access(), Access::ReadWrite);
         let reads = Workspace::open(&b.dir, Access::ReadOnly).unwrap();
-        let reads = reads.with_home(b.home_project("tui")).with_home(None);
+        let reads = reads
+            .with_home(b.home_project(&"tui".into()))
+            .with_home(None);
         assert_eq!(reads.access(), Access::ReadOnly);
         // In its own directory it is the opened project; c, b's own read-only external, is
         // written from a.
@@ -989,22 +996,25 @@ mod tests {
             &c.dir,
             Access::ReadWrite,
             loc(),
-            c.home_project("set"),
+            c.home_project(&"set".into()),
             args(&ic),
         ))
         .unwrap();
 
         assert_eq!(
-            in_own_directory(Path::new("/x y/b"), ""),
+            in_own_directory(Path::new("/x y/b"), &"".into()),
             "tyr -C \"/x y/b\""
         );
-        assert_eq!(in_own_directory(Path::new("/b"), "tui"), "tyr -C /b tui");
         assert_eq!(
-            in_own_directory(Path::new("/it's/$b"), ""),
+            in_own_directory(Path::new("/b"), &"tui".into()),
+            "tyr -C /b tui"
+        );
+        assert_eq!(
+            in_own_directory(Path::new("/it's/$b"), &"".into()),
             crate::shell::command_here("tyr -C \"/it's/\\$b\"")
         );
         // Windows: a verbatim directory without `\\?\`, quoted for a space as any other.
-        let dir = |d: &str| in_own_directory(Path::new(d), "webui");
+        let dir = |d: &str| in_own_directory(Path::new(d), &"webui".into());
         assert_eq!(dir(r"\\?\C:\Users\me\b"), r"tyr -C C:\Users\me\b webui");
         assert_eq!(dir(r"\\?\d:\"), r"tyr -C d:\ webui");
         assert_eq!(dir(r"\\?\C:\My reqs\b"), r#"tyr -C "C:\My reqs\b" webui"#);
@@ -1026,7 +1036,7 @@ mod tests {
             r"\\?\C:",
         ] {
             let word = crate::shell::word(d, |d| format!("\"{d}\""));
-            assert_eq!(dir(d), format!("tyr -C {word} webui"));
+            assert_eq!(dir(d), words!("tyr -C {} webui", word));
         }
         let long = format!(r"\\?\C:\{}", "a".repeat(260));
         assert_eq!(dir(&long), format!("tyr -C \"{long}\" webui"));

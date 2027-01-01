@@ -318,7 +318,7 @@ impl Operation {
         };
         // Marked `readonly: true` by the project that opened it: read-only, saying why.
         let why = (home.as_ref()).and_then(|h| {
-            let command = h.read_only.as_deref()?;
+            let command = h.read_only.as_ref()?;
             Some(super::projects::read_only_here(&h.id, dir, command))
         });
         let access = match why {

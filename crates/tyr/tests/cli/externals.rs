@@ -508,8 +508,11 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
     assert_ne!(r.code, 0);
     let again = tyr_core::api::projects::in_own_directory(
         &ext,
-        &tyr_core::shell::command_here("set CUS-BRK-1 --title 'Braking, now'"),
-    );
+        &tyr_core::shell::Word::plain(tyr_core::shell::command_here(
+            "set CUS-BRK-1 --title 'Braking, now'",
+        )),
+    )
+    .or_why();
     assert!(
         r.stderr.contains(
             "project 'tyr/brake-customer-reqs' is read-only from this one: its entry under \
@@ -705,7 +708,8 @@ fn definitions_taken_from_a_root_project() {
     assert!(
         r.stderr.contains(&format!(
             "`{}`",
-            tyr_core::api::projects::in_own_directory(&a, "projects add --local t/p PATH")
+            tyr_core::api::projects::in_own_directory(&a, &"projects add --local t/p PATH".into())
+                .or_why()
         )),
         "{}",
         r.stderr
@@ -752,7 +756,7 @@ fn two_checkouts_of_a_source_and_the_way_out() {
     let refused = |force: &str| {
         let r = tyr(&a, &["check"]);
         assert_ne!(r.code, 0, "{}", r.stdout);
-        let add = format!(
+        let add = tyr_core::words!(
             "projects add --local {force}t/p {}",
             tyr_core::api::projects::dir_word(&top.join("my p2"))
         );
@@ -761,7 +765,7 @@ fn two_checkouts_of_a_source_and_the_way_out() {
              which must be the same one. Say where it is: `{}`",
             top.join("my p2").display(),
             top.join("p1").display(),
-            tyr_core::api::projects::in_own_directory(&b, &add)
+            tyr_core::api::projects::in_own_directory(&b, &add).or_why()
         );
         assert!(r.stderr.contains(&says), "{}\n{says}", r.stderr);
     };
@@ -785,9 +789,9 @@ fn two_checkouts_of_a_source_and_the_way_out() {
     // `a` finds `b` through a location of the run, relative to where tyr is started.
     let relative = tyr(&a, &["--project-path", "t/b=../b", "check"]);
     let path = tyr_core::api::projects::dir_word(&top.join("my p2"));
-    let command = format!("projects add --local --force t/p {path}");
+    let command = tyr_core::words!("projects add --local --force t/p {}", path);
     let command = tyr_core::api::projects::in_own_directory(&b, &command);
-    let says = format!("Say where it is: `{command}`");
+    let says = tyr_core::hint!("Say where it is: `{}`", command);
     assert!(relative.stderr.contains(&says), "{}", relative.stderr);
     run(&["--force"]);
 

@@ -413,19 +413,23 @@ pub(super) fn opened_again(ws: &Workspace, chosen: &dyn Fn(ItemRef) -> bool) -> 
                 .iter()
                 .map(|&r| crate::known_gaps::name(&w, r))
                 .collect();
-            let words: Vec<String> = names.iter().map(|n| super::command_word(n)).collect();
+            let words: Vec<crate::shell::Word> =
+                names.iter().map(|n| super::command_word(n)).collect();
             let flag = match &missing {
-                Missing::Link { links, .. } => format!("--rule {}", super::command_word(&links[0])),
-                Missing::Field(f) => format!("--field {}", super::command_word(f)),
+                Missing::Link { links, .. } => {
+                    crate::words!("--rule {}", super::command_word(&links[0]))
+                }
+                Missing::Field(f) => crate::words!("--field {}", super::command_word(f)),
             };
             let reason = &before.entries[entry].reason;
-            format!(
+            crate::hint!(
                 "{}: '{}' was accepted as missing until this change: {}. A person can accept \
-                 it again: `tyr known-gaps --add {} {flag} {}`",
+                 it again: `tyr known-gaps --add {} {} {}`",
                 crate::users::some_of(&names, "and"),
                 missing.words(),
                 reason.trim_end_matches('.'),
-                words.join(" "),
+                crate::shell::Word::all(&words),
+                flag,
                 super::flag_word("--reason", reason)
             )
         })

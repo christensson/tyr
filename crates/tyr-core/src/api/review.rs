@@ -14,6 +14,7 @@ use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::{ItemRef, World};
 use crate::review::{LinkReview, fingerprint_in, is_fingerprint, link_review};
+use crate::shell::Word;
 use crate::vcs::Commit;
 use crate::{Result, bail};
 
@@ -144,7 +145,7 @@ pub struct ReviewLink {
     /// the target since the review before, and so what was confirmed. Absent where that
     /// version is not found, as `reviewed_version`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diff: Option<String>,
+    pub diff: Option<Word>,
     /// The one of `groups` it is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
@@ -290,7 +291,7 @@ pub struct ToThese {
     #[serde(default, skip_serializing_if = "none")]
     pub unreviewed: usize,
     /// The command that lists them; with several `items`, every link that waits.
-    pub command: String,
+    pub command: crate::shell::Word,
 }
 
 fn none(n: &usize) -> bool {
@@ -302,12 +303,12 @@ impl ToThese {
     /// (`tyr review --list --to R-1`)`.
     pub fn words(&self) -> String {
         match self.items.as_slice() {
-            [one] => format!(
+            [one] => crate::hint!(
                 "nothing to review in {one}'s own links; {} (`{}`)",
                 self.waiting(),
                 self.command
             ),
-            many => format!(
+            many => crate::hint!(
                 "nothing to review in the items' own links; {} (`{}`, for {})",
                 self.waiting(),
                 self.command,
@@ -339,7 +340,7 @@ pub fn to_these(ws: &Workspace, items: &[usize], link_type: Option<&str>) -> Opt
         items: Vec::new(),
         suspect: 0,
         unreviewed: 0,
-        command: "tyr review --list".to_string(),
+        command: "tyr review --list".into(),
     };
     for &i in items {
         let me = ItemRef::local(i);
@@ -365,7 +366,7 @@ pub fn to_these(ws: &Workspace, items: &[usize], link_type: Option<&str>) -> Opt
     }
     // `--to` takes one item: with more, the whole list, grouped by what changed.
     if let [one] = out.items.as_slice() {
-        out.command = format!("tyr review --list --to {}", super::command_word(one));
+        out.command = crate::words!("tyr review --list --to {}", super::command_word(one));
     }
     (!out.items.is_empty()).then_some(out)
 }
@@ -380,7 +381,7 @@ pub struct ReviewElsewhere {
     pub name: Option<String>,
     /// The command that lists them there: `tyr --project ID review --list` (`tyr -C DIR …`
     /// for an external this project's model marks `readonly: true`).
-    pub command: String,
+    pub command: crate::shell::Word,
     /// The links, each with its item in that project, as `links` gives them.
     pub links: Vec<ReviewLink>,
     /// How many there are, when `limit` left some out of `links`.
@@ -518,8 +519,11 @@ fn check_item_read(ws: &Workspace, i: usize, expected: &str) -> Result<()> {
     let name = ws.summary(i).name();
     bail!(
         Conflict,
-        "{name}{ITEM_CHANGED}; read it again with `tyr show {}`",
-        super::name_word(&name)
+        "{}",
+        crate::hint!(
+            "{name}{ITEM_CHANGED}; read it again with `tyr show {}`",
+            super::name_word(&name)
+        )
     )
 }
 
@@ -808,7 +812,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     {
         let item = ws.summary(s.item).name();
         let others = match pending.iter().any(|p| p.item == s.item) {
-            true => format!(
+            true => crate::hint!(
                 "; its other links one at a time: `tyr review {} --to TARGET`",
                 super::name_word(&item)
             ),
@@ -1014,7 +1018,7 @@ fn confirmed(
     ws: &Workspace,
     pending: &[Pending],
     named: &[usize],
-) -> HashMap<usize, (Vec<String>, String)> {
+) -> HashMap<usize, (Vec<String>, Word)> {
     let named: std::collections::HashSet<usize> = named.iter().copied().collect();
     let asked: Vec<usize> = (0..pending.len())
         .filter(|&k| pending[k].state == LinkReview::Suspect && named.contains(&pending[k].item))
@@ -1035,7 +1039,7 @@ fn confirmed(
 }
 
 /// The command that shows what changed in `item` since `commit`.
-pub fn diff_command(ws: &Workspace, item: &super::ItemSummary, commit: &str) -> String {
+pub fn diff_command(ws: &Workspace, item: &super::ItemSummary, commit: &str) -> Word {
     let short = commit.get(..8).unwrap_or(commit);
     let mut name = item.full_name();
     // A key that is a file's name too is read as the file.
@@ -1044,9 +1048,9 @@ pub fn diff_command(ws: &Workspace, item: &super::ItemSummary, commit: &str) -> 
     }
     let name = super::command_word(&name);
     let tyr = tyr_here(ws);
-    match super::operands(&[&name]).starts_with("-- ") {
-        true => format!("{tyr} diff --base {short} -- {name}"),
-        false => format!("{tyr} diff {name} --base {short}"),
+    match super::ends_flags(&super::operands([&name])) {
+        true => crate::words!("{} diff --base {short} -- {}", tyr, name),
+        false => crate::words!("{} diff {} --base {short}", tyr, name),
     }
 }
 
@@ -1249,7 +1253,7 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
             Some(ReviewElsewhere {
                 project: id.to_string(),
                 name: w.member(p)?.project.model.name.clone(),
-                command: format!("tyr {}review --list", ws.tyr_in(id)),
+                command: crate::words!("{} review --list", ws.tyr_in(id)),
                 links,
                 count: None,
             })
@@ -1317,13 +1321,14 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)
         } else {
             // `--link` is left out: a link type of this project's model is not the other's.
             let there = |project: &str, name: &str| {
-                let to = (review.to.as_deref()).map_or(String::new(), |t| {
-                    format!(" --to {}", super::name_word(&target_there(ws, t, project)))
+                let to = (review.to.as_deref()).map_or(Word::default(), |t| {
+                    crate::words!(" --to {}", super::name_word(&target_there(ws, t, project)))
                 });
-                format!(
-                    "review it there (`tyr {}review {}{to}`)",
+                crate::hint!(
+                    "review it there (`{} review {}{}`)",
                     ws.tyr_in(project),
-                    super::name_word(name)
+                    super::name_word(name),
+                    to
                 )
             };
             let i = ws.resolve_own_hinted(a, "review the links of", there)?;

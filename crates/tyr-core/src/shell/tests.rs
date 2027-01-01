@@ -123,7 +123,7 @@ fn misread(line: &str, words: &[&str]) -> Option<String> {
 /// A word of a command for Windows is the same word again in `cmd.exe`, Windows PowerShell 5.1
 /// and PowerShell 7, as their documentation says they read a line: with spaces, quotes of every
 /// kind, `$`, a backtick, `%NAME%`, `&`, `|`, a `\` at its end or before a quote, empty, or
-/// beginning with `-`, `@` or `~`; what no form holds starts no other command; also every word of up to three such characters, beside others.
+/// beginning with `-`, `@` or `~`; what no form holds is no word; also every word of up to three such characters, beside others.
 /// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -133,28 +133,23 @@ fn windows_shells_read_the_word_written() {
         if w == VERBATIM {
             return;
         }
-        // No form holds it: what is shown ends before, and starts no other command.
-        if let Some(end) = unwritable(w) {
-            let line = windows_word(w);
-            let cut = format!("{}…", &w[..end]);
-            if let Some(wrong) = misread(&line, &[&cut]) {
-                panic!("{w}: {wrong}");
-            }
+        let Some(word) = windows_word(w).0 else {
+            assert!(unwritable(w), "{w}");
             return;
-        }
+        };
         // After a curly quote without its partner a later word with `|` or `&&` is not covered.
         let odd = w.chars().filter(|c| double(*c) && *c != '"').count() % 2 == 1;
         if odd && (w.contains('|') || w.contains("&&")) {
-            if let Some(wrong) = misread(&windows_word(w), &[w]) {
+            if let Some(wrong) = misread(&word, &[w]) {
                 panic!("{w}: {wrong}");
             }
             return;
         }
-        let line = format!("{} -t {} end", windows_word(w), windows_word(w));
+        let line = format!("{word} -t {word} end");
         if let Some(wrong) = misread(&line, &[w, "-t", w, "end"]) {
             panic!("{w}: {wrong}");
         }
-        let line = format!("{} end", windows_joined("--flag", w));
+        let line = format!("{} end", windows_joined("--flag", w).0.unwrap());
         if let Some(wrong) = misread(&line, &[&format!("--flag={w}"), "end"]) {
             panic!("{w}: {wrong}");
         }
@@ -190,7 +185,8 @@ fn windows_shells_read_the_word_written() {
 /// <tyr-item id="49aa851f-f2ef-468f-a017-1ac503d82f13" type="unittest">
 /// The form for Windows is the plainest that is read right: the word itself, double quotes, or
 /// those after `--%` with quotes doubled and a variable's name broken by quotes; what no form
-/// holds, a second line or a `|` within curly quotes, is cut off with `…`.
+/// holds, a second line or a `|` or `&&` within curly quotes, is no word, and nothing of it is
+/// shown.
 /// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -213,12 +209,19 @@ fn windows_words_are_as_plain_as_can_be() {
         ("costs $5", "--% \"costs $5\""),
         ("%PATH%", "--% \"%\"P\"ATH%\""),
         (r"C:\My reqs\", r#"--% "C:\My reqs\\""#),
-        ("one\ntwo & three", "\"one…\""),
-        ("one\r\ntwo", "\"one…\""),
-        ("“a | b”", "--% \"“a …\""),
         ("“a” | b", "--% \"“a” | b\""),
     ] {
         assert_eq!(windows_word(word), written);
+    }
+    for word in [
+        "one\ntwo & three",
+        "one\r\ntwo",
+        "one\n",
+        "“a | b”",
+        "“a && b”",
+    ] {
+        assert_eq!(windows_word(word).text(), None, "{word}");
+        assert_eq!(windows_joined("--reason", word).text(), None, "{word}");
     }
     assert_eq!(windows_joined("--reason", "-x"), "--reason=-x");
     assert_eq!(windows_joined("--by", "a,b"), "\"--by=a,b\"");
@@ -251,9 +254,9 @@ fn posix_words_stay_as_they_were() {
     assert_eq!(single_quoted("it's", "-"), "'it'\\''s'");
     // A word that begins with `-` is no flag, in any form.
     for word in ["-T-1", "\"-T 1\"", "'-T $'", "--% \"-T $\""] {
-        assert_eq!(operands(&[word]), format!("-- {word}"));
+        assert_eq!(operands(&[Word::plain(word)]), format!("-- {word}"));
     }
-    assert_eq!(operands(&["--% \"$\""]), "--% \"$\"");
+    assert_eq!(operands(&[Word::plain("--% \"$\"")]), "--% \"$\"");
     if !cfg!(windows) {
         assert_eq!(crate::api::name_word("a b"), "a b");
         assert_eq!(crate::api::flag_word("--to", "-a b"), "--to=\"-a b\"");
@@ -280,5 +283,58 @@ fn an_expected_command_serves_windows_too() {
     ] {
         assert_eq!(windows_command(posix), windows);
         assert_eq!(windows_command(windows), windows);
+    }
+}
+
+/// <tyr-item id="d03eb3ec-0813-4f6d-bf15-5ab6db9ee76b" type="unittest">
+/// A command with a word that no form holds is none: in a sentence its backticks go too, and
+/// why there is none stands there, whatever its other words hold; the other commands of the
+/// sentence stay. By itself it is a sentence, in JSON `null`, and an expected report says the
+/// same. On Linux and macOS the same word has its command.
+/// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_command_stands_for_a_word_that_no_form_holds() {
+    use crate::api::{command_word, flag_word, point_command};
+    let text = "one\ntwo";
+    let (key, flag, whole, json) = as_on_windows(|| {
+        let whole = crate::words!("tyr set A {}", flag_word("--title", text));
+        let json = serde_json::to_string(&whole).unwrap();
+        (command_word("a `b` $c"), command_word(text), whole, json)
+    });
+    assert_eq!((whole.text(), json.as_str()), (None, "null"));
+    assert_eq!(whole.or_why(), NO_COMMAND);
+    assert_eq!(serde_json::from_str::<Word>(&json).unwrap(), whole);
+    assert_eq!(Word::all([&key, &flag]).text(), None);
+    for said in [
+        crate::hint!(
+            "a `x`: `tyr set {} --text {}`, or `tyr check {}`",
+            key,
+            flag,
+            key
+        ),
+        crate::hint!("a `x`: `{}`, or `tyr check {}`", whole, key),
+        crate::hint!(
+            "a `x`: `tyr {k} {f} {k}`, or `tyr check {k}`",
+            f = flag,
+            k = key
+        ),
+    ] {
+        let check = key.text().unwrap();
+        assert_eq!(said, format!("a `x`: {NOT_SHOWN}, or `tyr check {check}`"));
+    }
+    assert!(NO_COMMAND.starts_with(WHY_NO_COMMAND));
+    assert!(!NOT_SHOWN.contains('`') && !NO_COMMAND.contains('`'));
+    let from = ["A-1".to_string()];
+    let point = || point_command(&from, None, "“a|b”");
+    assert_eq!(as_on_windows(point).text(), None);
+    let expected = "see `tyr set A --text 'one\ntwo'` or `tyr show A`";
+    assert_eq!(
+        windows_commands(expected),
+        format!("see {NOT_SHOWN} or `tyr show A`")
+    );
+    if !cfg!(windows) {
+        assert_eq!(command_word(text), "\"one\ntwo\"");
+        assert_eq!(point(), "tyr link A-1 NEW --instead-of \"“a|b”\"");
     }
 }

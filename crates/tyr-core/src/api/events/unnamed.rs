@@ -117,8 +117,8 @@ impl Judged<'_> {
                 ),
                 // From the same copy, when it has that version.
                 None if self.judges_by(last.get_or_init(|| self.last_model()).as_ref(), k, v) => {
-                    format!(
-                        "{warning}; or judge by that version from this copy: {}",
+                    crate::hint!(
+                        "{warning}; or judge by that version from this copy: `{}`",
                         self.command("HEAD")
                     )
                 }

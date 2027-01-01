@@ -413,7 +413,7 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
     if let Some((item, l)) = suspect.first() {
         let test = &l.name;
         let how = match l.is_local() {
-            true => format!(
+            true => crate::hint!(
                 " (`tyr review {} --to {}`)",
                 name_word(test),
                 name_word(item)

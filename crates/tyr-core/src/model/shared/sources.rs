@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use super::super::{ExternalDecl, MODEL_NAMES};
 use crate::disk::Stamp;
 use crate::resolver::{self, Locations, Source};
+use crate::shell::Word;
 use crate::vcs::across::{Across, Unknown};
-use crate::{Error, err};
+use crate::{Error, err, hint, words};
 
 /// A source project's model as read.
 pub struct SourceText {
@@ -364,7 +365,7 @@ pub struct Missing {
     pub id: String,
     pub why: Why,
     /// What says where it is, in words: the command, or the flag of the run.
-    pub command: String,
+    pub command: Word,
     /// Where to get it, when that model says so.
     pub url: Option<String>,
     /// The model that takes from it: the opened project's, or one it takes from in turn.
@@ -386,12 +387,12 @@ impl Missing {
     ) -> Missing {
         let id = &decl.id;
         let command = match found {
-            None => format!("tyr projects add {id} PATH"),
-            Some(Source::User(_)) => format!("tyr projects add --force {id} PATH"),
-            Some(Source::ModelPath) => add_local(by_dir, id, "PATH", false),
-            Some(Source::Local(_)) => add_local(by_dir, id, "PATH", true),
+            None => words!("tyr projects add {id} PATH"),
+            Some(Source::User(_)) => words!("tyr projects add --force {id} PATH"),
+            Some(Source::ModelPath) => add_local(by_dir, id, &Word::plain("PATH"), false),
+            Some(Source::Local(_)) => add_local(by_dir, id, &Word::plain("PATH"), true),
             // Given for this run (or in `TYR_PROJECTS`), before any file.
-            Some(Source::Override) => format!("--project-path {id}=PATH"),
+            Some(Source::Override) => words!("--project-path {id}=PATH"),
         };
         Missing {
             id: id.clone(),
@@ -416,7 +417,7 @@ impl Missing {
             Why::Wrong(w) => {
                 // The list has a column for what says where it is.
                 let w = w.split(FOUND_THROUGH).next().unwrap_or(w);
-                format!("{w}; say where a copy of it is: `{}`", self.command)
+                hint!("{w}; say where a copy of it is: `{}`", self.command)
             }
             why => why.first_line().to_string(),
         }
@@ -425,7 +426,7 @@ impl Missing {
     /// What is wrong and what to do, one line each, the first naming the project.
     fn lines(&self) -> Vec<String> {
         let (id, command) = (&self.id, &self.command);
-        let for_the_run = command.starts_with("--");
+        let for_the_run = (command.text()).is_some_and(|c| c.starts_with("--"));
         let first = match &self.why {
             Why::NotFound(_) => {
                 format!("this project needs the project {id}, which tyr can't find on this machine")
@@ -438,13 +439,13 @@ impl Missing {
         let next = match &self.why {
             Why::NotFound(_) => {
                 let from = (self.url.as_ref()).map_or(String::new(), |u| format!(" from {u}"));
-                format!("{GET}{from}, then say where it is: `{command}`")
+                hint!("{GET}{from}, then say where it is: `{}`", command)
             }
-            Why::Wrong(_) if for_the_run => format!("{GIVE}: `{command}` (or in TYR_PROJECTS)"),
+            Why::Wrong(_) if for_the_run => hint!("{GIVE}: `{}` (or in TYR_PROJECTS)", command),
             Why::Wrong(_) => {
                 let get =
                     (self.url.as_ref()).map_or(String::new(), |u| format!(" (get one from {u})"));
-                format!("{SAY}: `{command}`{get}")
+                hint!("{SAY}: `{}`{}", command, get)
             }
             Why::Broken(_) => {
                 format!("{REPAIR} that model, or get a copy of the project that is right")
@@ -527,7 +528,7 @@ pub(in crate::model) fn missing_error(missing: Vec<Missing>) -> Error {
                     false => "the others",
                 };
                 let command = &m.command;
-                lines.push(format!("{EACH} {whose} is, the first with `{command}`"));
+                lines.push(hint!("{EACH} {whose} is, the first with `{}`", command));
             }
             if let Some(last) = lines.last_mut() {
                 last.push_str("; `tyr projects` lists them all, with what to run");
@@ -568,9 +569,10 @@ pub fn needs(missing: &[Missing]) -> String {
     match missing {
         [] => String::new(),
         [m] => match &m.why {
-            Why::NotFound(_) => format!(
+            Why::NotFound(_) => hint!(
                 "it needs {}, which tyr can't find on this machine: `{}`",
-                m.id, m.command
+                m.id,
+                m.command
             ),
             why => format!("it needs {}, which tyr can't read: {}", m.id, why.words()),
         },
@@ -588,9 +590,9 @@ pub fn needs(missing: &[Missing]) -> String {
 /// declares it. A file there comes before the model's `path:` and the user's registry, but
 /// only one of the project that declares it: the command names its directory, wherever it is
 /// run. `again`: a file of the project records it already.
-fn add_local(by_dir: &Path, id: &str, path: &str, again: bool) -> String {
+fn add_local(by_dir: &Path, id: &str, path: &Word, again: bool) -> Word {
     let force = if again { "--force " } else { "" };
-    let command = format!("projects add --local {force}{id} {path}");
+    let command = words!("projects add --local {}{} {}", force, id, path);
     crate::api::projects::in_own_directory(&absolute(by_dir), &command)
 }
 
@@ -613,10 +615,14 @@ pub(super) fn two_checkouts(
     let command = add_local(by_dir, id, &path, matches!(found, Some(Source::Local(_))));
     err!(
         Model,
-        "externals '{id}': found at {} and, from {by}, at {}: two checkouts of one project, \
-         which must be the same one. {HINT}{command}`",
-        first.display(),
-        other.display()
+        "{}",
+        hint!(
+            "externals '{id}': found at {} and, from {by}, at {}: two checkouts of one project, \
+             which must be the same one. {HINT}{}`",
+            first.display(),
+            other.display(),
+            command
+        )
     )
 }
 

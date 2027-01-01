@@ -74,9 +74,12 @@ fn find_head(
         }
         ([], _) => bail!(
             NotFound,
-            "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
-            rel(),
-            crate::api::name_word(&rel())
+            "{}",
+            crate::hint!(
+                "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
+                rel(),
+                crate::api::name_word(&rel())
+            )
         ),
         (many, None) => {
             let lines: Vec<String> = many.iter().map(|&k| heads[k].line.to_string()).collect();

@@ -155,7 +155,7 @@ fn message(b: &Broken, names: &HashMap<&str, Option<String>>) -> String {
                     "{start} #{anchor}; did you mean #{near}? {}",
                     capital(&mend(&format!("{path}#{near}")))
                 ),
-                None => format!(
+                None => crate::hint!(
                     "{start} #{anchor} (`tyr doc {} --outline` lists its headings); {}",
                     operands(&[command_word(&lead.to)]),
                     mend(&format!("{path}#ANCHOR"))
@@ -226,10 +226,10 @@ fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String 
     // A name that begins with `-` stands behind the options.
     let change = |command: &str, name: &str, line: &str| {
         let word = command_word(name);
-        let options = format!("{line}--replace {old} --with {new}");
+        let options = crate::words!("{}--replace {} --with {}", line, old, new);
         match name.starts_with('-') {
-            true => format!("mend it with `tyr {command} {options} -- {word}`"),
-            false => format!("mend it with `tyr {command} {word} {options}`"),
+            true => crate::hint!("mend it with `tyr {} {} -- {}`", command, options, word),
+            false => crate::hint!("mend it with `tyr {} {} {}`", command, word, options),
         }
     };
     match item {
@@ -243,7 +243,7 @@ fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String 
 
 /// `text` in quotes: it holds parentheses, brackets or quotes. In double ones where that needs no
 /// `\\`, which would be no part of the text over MCP.
-fn quoted(text: &str) -> String {
+fn quoted(text: &str) -> crate::shell::Word {
     crate::shell::word(text, posix_quoted)
 }
 

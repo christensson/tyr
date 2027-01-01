@@ -6,6 +6,7 @@ use std::path::{Component, Path};
 use super::{DIFF_LIMIT, DiffMarks, ReportArgs};
 use crate::api::events::{as_given, glob_dir, plain, shown, slashed};
 use crate::api::{Workspace, command_word as word, flag_word, operands};
+use crate::shell::Word;
 
 /// The options of `args` that change what a report for `ws` says, as on the command line. No
 /// path of the machine is among them.
@@ -21,7 +22,9 @@ pub(super) fn given(ws: &Workspace, args: &ReportArgs) -> Vec<String> {
             .collect(),
         ..args.clone()
     };
-    args.options(ws.locations.skip)
+    (args.options(ws.locations.skip).iter())
+        .map(Word::or_why)
+        .collect()
 }
 
 impl ReportArgs {
@@ -29,32 +32,32 @@ impl ReportArgs {
     /// the options of every command, each name with its value (`--project`, `lib`); `skip`: as a
     /// tyr started with `--no-externals`. The files of a run stand in it as they are given here, so
     /// it is for the directory they are relative to.
-    pub fn command(&self, global: &[(&str, &str)], skip: bool, out: &str) -> String {
+    pub fn command(&self, global: &[(&str, &str)], skip: bool, out: &str) -> Word {
         let typed = |path: &str| shown(Path::new(path));
-        let mut all = vec!["tyr".to_string()];
+        let mut all = vec![Word::plain("tyr")];
         all.extend(
             global
                 .iter()
-                .map(|(name, value)| format!("{name} {}", word(&typed(value)))),
+                .map(|(name, value)| crate::words!("{name} {}", word(&typed(value)))),
         );
-        all.push("report".into());
+        all.push(Word::plain("report"));
         // With `/` on Windows too, as the manifest has them.
         let args = ReportArgs {
             events: self.events.iter().map(|e| typed(e)).collect(),
             ..self.clone()
         };
         all.extend(args.options(skip));
-        all.push(format!("--out {}", word(&typed(out))));
-        let paths: Vec<String> = self.paths.iter().map(|p| word(p)).collect();
+        all.push(crate::words!("--out {}", word(&typed(out))));
+        let paths: Vec<Word> = self.paths.iter().map(|p| word(p)).collect();
         if !paths.is_empty() {
             all.push(operands(&paths));
         }
-        all.join(" ")
+        Word::all(&all)
     }
 
     /// Every option but the paths that is not at its default, as on the command line; `skip`:
     /// without the external projects.
-    fn options(&self, skip: bool) -> Vec<String> {
+    fn options(&self, skip: bool) -> Vec<Word> {
         // Every field: a new one is not forgotten here.
         let ReportArgs {
             paths: _,
@@ -71,13 +74,13 @@ impl ReportArgs {
             events,
             group_by,
         } = self;
-        let mut out: Vec<String> = Vec::new();
+        let mut out: Vec<Word> = Vec::new();
         let mut flag = |name: &str, value: Option<String>| {
             out.push(match value {
                 // Else it would be read as the next flag.
                 Some(v) if v.starts_with('-') => flag_word(&format!("--{name}"), &v),
-                Some(v) => format!("--{name} {}", word(&v)),
-                None => format!("--{name}"),
+                Some(v) => crate::words!("--{name} {}", word(&v)),
+                None => Word::plain(format!("--{name}")),
             });
         };
         if skip {

@@ -10,6 +10,7 @@ use tyr_core::api::diff::{
 };
 use tyr_core::api::history::{CommitLog, LogStart};
 use tyr_core::diff::{Hunk, Line, ONLY_SPACING, Op, Seg, Words, same_words, words};
+use tyr_core::shell::Word;
 use tyr_core::vcs::Commit;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -461,10 +462,11 @@ impl DiffText<'_> {
         }
         if let Some(x) = &d.derived {
             let list = || {
-                let of = (d.item.project.as_ref())
-                    .map_or(String::new(), |p| format!(" --project {}", command_word(p)));
+                let of = (d.item.project.as_ref()).map_or(Word::default(), |p| {
+                    tyr_core::words!(" --project {}", command_word(p))
+                });
                 let file = command_word(&d.item.file);
-                format!(": `tyr list {file} -t {}{of}`", x.types.join(","))
+                tyr_core::hint!(": `tyr list {} -t {}{}`", file, x.types.join(","), of)
             };
             let list = if now { list() } else { String::new() };
             out.push_str(&format!("  {}\n", s.cmd(&format!("{}{list}", x.words()))));

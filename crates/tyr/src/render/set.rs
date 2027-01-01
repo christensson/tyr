@@ -181,7 +181,7 @@ fn names_text(n: &KeyNames, s: &Styles, checked: bool) -> String {
         out.push_str(&format!("  and {}\n", count_of(n.more, "more place")));
     }
     for p in &n.projects {
-        out.push_str(&s.cmd(&format!(
+        out.push_str(&s.cmd(&tyr_core::hint!(
             "  project {} shows the old key in {} (`{}` there)\n",
             p.project,
             count_of(p.shown, "reference"),

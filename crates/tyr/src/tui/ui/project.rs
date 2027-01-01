@@ -120,7 +120,7 @@ fn project_words(app: &App, k: usize) -> Vec<String> {
         m.project.model.name.clone().unwrap_or_else(|| id.into()),
         id.to_string(),
         format!("{items} item{}", crate::render::plural(items)),
-        format!("its own page: `tyr {}tui`", app.ws.tyr_in(id)),
+        tyr_core::hint!("its own page: `{} tui`", app.ws.tyr_in(id)),
     ]
 }
 

@@ -380,7 +380,7 @@ fn check_link(ws: &Workspace, f: usize, to: &Target, given: Option<&str>) -> Res
         {
             let (a, b) = (ItemRef::local(f), to.item);
             let lt = given.map(|t| format!("{t} ")).unwrap_or_default();
-            e.message.push_str(&format!(
+            e.message.push_str(&crate::hint!(
                 "; the other way round it is: `tyr link {} {lt}{}`",
                 crate::api::name_word(&ws.name_across(b)),
                 crate::api::name_word(&ws.name_across(a))
@@ -410,9 +410,13 @@ fn turned_round(ws: &Workspace, f: usize, to: &Target, lt: &str) -> Option<Strin
         .find(|t| named(t, &to.type_name, from))?;
     let word = |r: ItemRef| crate::api::command_word(&ws.name_across(r));
     let (a, b) = (word(ItemRef::local(f)), word(to.item));
-    Some(format!(
-        "'{back}' goes the other way: `tyr link {b} {back} {a}`; `tyr unlink {a} {lt} {b}` takes \
-         this one back"
+    Some(crate::hint!(
+        "'{back}' goes the other way: `tyr link {} {back} {}`; `tyr unlink {} {lt} {}` takes \
+         this one back",
+        b,
+        a,
+        a,
+        b
     ))
 }
 

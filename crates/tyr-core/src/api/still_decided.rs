@@ -10,6 +10,7 @@ use crate::decided::{self, Decided};
 use crate::edit::Change;
 use crate::model::Model;
 use crate::scan::{Item, Link, RawFieldValue, canonical_id};
+use crate::shell::Word;
 
 /// How many items are named, and how many links of one type.
 const NAMED: usize = 3;
@@ -28,7 +29,7 @@ pub struct StillDecided {
     pub parts: Vec<String>,
     /// The command that sets the status back, of the first item where there are more than 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub back: Option<String>,
+    pub back: Option<Word>,
 }
 
 /// [`StillDecided`] while the items of a write are looked at.
@@ -98,15 +99,15 @@ impl Looked {
         let named = match self.count > NAMED {
             true => command_word(first),
             false => {
-                let all: Vec<String> = self.items.iter().map(|i| command_word(i)).collect();
-                all.join(" ")
+                let all: Vec<Word> = self.items.iter().map(|i| command_word(i)).collect();
+                Word::all(&all)
             }
         };
-        let project = (self.project).map_or(String::new(), |p| {
-            format!(" --project {}", command_word(&p))
+        let project = (self.project).map_or(Word::default(), |p| {
+            crate::words!(" --project {}", command_word(&p))
         });
         let back = (self.back.flatten()).map(|(field, value)| {
-            format!("tyr set {named} {}{project}", flag_word(&field, &value))
+            crate::words!("tyr set {} {}{}", named, flag_word(&field, &value), project)
         });
         let mut parts = self.parts;
         for (link_type, to) in self.links {
@@ -346,7 +347,7 @@ impl StillDecided {
                     n if n > NAMED => "one",
                     _ => "them",
                 };
-                format!("{words} (`{back}` sets {them} back)")
+                crate::hint!("{words} (`{}` sets {them} back)", back)
             }
             None => words,
         }

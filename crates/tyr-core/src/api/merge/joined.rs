@@ -370,7 +370,7 @@ impl NotKept {
             };
             out.push(format!("{what} on a branch, with another content here:"));
             out.extend(these().map(|j| {
-                format!(
+                crate::hint!(
                     "  {:<wide$}  {}{}  `tyr diff --base {}{head} {}`",
                     j.what(),
                     one_line(&j.item),
@@ -386,7 +386,7 @@ impl NotKept {
     /// The same below the merge `m` in the log of their item.
     pub(super) fn joined_in_log(&self, m: &str) -> impl Iterator<Item = String> {
         self.joined.iter().map(move |j| {
-            format!(
+            crate::hint!(
                 "kept of {}: {}, with another content{} (`tyr diff --base {} --head {m} {}`)",
                 j.name,
                 j.what(),
@@ -416,7 +416,7 @@ impl NotKept {
             };
             let first = these().find(|j| j.back.is_some());
             let how = match first.and_then(|j| Some((j, j.back.as_ref()?))) {
-                Some((j, back)) => format!(
+                Some((j, back)) => crate::hint!(
                     "read {them}, then leave {them} so or set {} back (`tyr set {} {}`)",
                     if n == 1 { "it" } else { "one" },
                     command_word(self.name(&j.item)),

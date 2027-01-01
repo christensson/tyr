@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::shell::Word;
 use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
@@ -140,8 +141,8 @@ impl Elsewhere {
     }
 
     /// The command that lists them.
-    pub fn command(&self) -> String {
-        format!(
+    pub fn command(&self) -> Word {
+        crate::words!(
             "tyr list --project {} {}",
             super::command_word(&self.project),
             search_flag(&self.search)
@@ -578,15 +579,15 @@ fn searched(mut e: crate::Error, query: Option<&str>) -> crate::Error {
 
 /// The search for items by `words`, as a hint names it.
 fn by_words(words: &str) -> String {
-    format!("to find items by words: `tyr list {}`", search_flag(words))
+    crate::hint!("to find items by words: `tyr list {}`", search_flag(words))
 }
 
 /// `--search` with `words`, for a command.
-fn search_flag(words: &str) -> String {
+fn search_flag(words: &str) -> Word {
     // `=`: words that start with a dash would be read as a flag.
     match words.starts_with('-') {
         true => crate::api::flag_word("--search", words),
-        false => format!("--search {}", crate::api::command_word(words)),
+        false => crate::words!("--search {}", crate::api::command_word(words)),
     }
 }
 
@@ -1205,8 +1206,11 @@ fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> R
     {
         bail!(
             InvalidInput,
-            "a value of the url field '{name}' cannot be compared in a query; list without --tui: `tyr list --field {}`",
-            crate::shell::joined(name, want.unwrap_or_default(), str::to_string)
+            "{}",
+            crate::hint!(
+                "a value of the url field '{name}' cannot be compared in a query; list without --tui: `tyr list --field {}`",
+                crate::shell::joined(name, want.unwrap_or_default(), str::to_string)
+            )
         );
     }
     let multiple = defs.iter().any(|d| d.multiple);

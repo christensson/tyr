@@ -25,6 +25,7 @@ use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, FieldDef};
 use crate::review::LinkReview;
+use crate::shell::Word;
 use crate::{Result, bail, err};
 
 mod apart;
@@ -1027,12 +1028,12 @@ fn judge_as(
     }
     let mut result = judged.finish(versions);
     result.whose_run = result.whose_run.map(|id| {
-        let files: Vec<String> = (args.paths.iter())
+        let files: Vec<Word> = (args.paths.iter())
             .map(|p| super::command_word(p.trim()))
             .collect();
-        format!(
+        crate::hint!(
             "the targets of a wrong type are all of {id}, so this may be a run of that project: `tyr events {}{} --project {id}`",
-            files.join(" "),
+            Word::all(&files),
             if args.strict { " --strict" } else { "" },
         )
     });

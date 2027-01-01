@@ -16,6 +16,7 @@ use crate::leave::Leave;
 use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, TypeOf, Wait, save, saved, store};
 use tyr_core::api::left::{Reported, left};
 use tyr_core::api::still_decided::StillDecided;
+use tyr_core::shell::Word;
 
 /// Whether the current project can be written.
 pub fn writable() -> bool {
@@ -68,23 +69,23 @@ pub fn read_only_reason(
         ));
     };
     use tyr_core::api::name_word;
-    let own = |command: &str| {
+    let own = |command: &Word| {
         tyr_core::api::projects::in_own_directory(std::path::Path::new(dir), command)
     };
     let review = review.map_or(String::new(), |(item, target)| {
-        format!(
+        tyr_core::hint!(
             "mark the link reviewed with `{}`, or ",
-            own(&format!(
+            own(&tyr_core::words!(
                 "review {} --to {}",
                 name_word(item),
                 name_word(target)
             ))
         )
     });
-    Some(format!(
+    Some(tyr_core::hint!(
         "Read-only here: this project's model marks '{id}' `readonly: true` under externals; \
          {review}change it in its own directory with `{}`.",
-        own("webui")
+        own(&"webui".into())
     ))
 }
 

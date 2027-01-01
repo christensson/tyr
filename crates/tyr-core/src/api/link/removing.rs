@@ -7,13 +7,14 @@ use crate::edit::{Change, FilesPlan};
 use crate::graph::{ItemRef, World};
 use crate::linktext::{by_id, by_key};
 use crate::scan::{Item, Link, canonical_id};
+use crate::shell::Word;
 use crate::{Error, Result, err};
 
 /// The name of an item in a message, and the word for it in a command.
-type Word = (String, String);
+type Told = (String, Word);
 
 /// An item and the word for it in a command.
-type Source = (usize, String);
+type Source = (usize, Word);
 
 /// How many pairs and commands a refusal gives before it only counts the others.
 const NAMED: usize = 10;
@@ -229,7 +230,7 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
                 (after.iter()).all(|t| !t.links(&w, ws.item(i), Some(lt)).is_empty())
             })
         });
-    let to: Vec<String> = rest.iter().map(|t| command_word(t)).collect();
+    let to: Vec<Word> = rest.iter().map(|t| command_word(t)).collect();
     let each = (has.iter())
         .filter_map(|word| Some((ws.resolve(word).ok()?, command_word(word), to.clone())))
         .collect();
@@ -256,9 +257,9 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
 fn commands(
     ws: &Workspace,
     link_type: Option<&str>,
-    each: Vec<(usize, String, Vec<String>)>,
+    each: Vec<(usize, Word, Vec<Word>)>,
 ) -> Vec<String> {
-    let mut together: Vec<(Vec<Source>, Vec<String>)> = Vec::new();
+    let mut together: Vec<(Vec<Source>, Vec<Word>)> = Vec::new();
     for (i, word, to) in each {
         match together.iter_mut().find(|(_, t)| *t == to) {
             Some((from, _)) => from.push((i, word)),
@@ -266,9 +267,9 @@ fn commands(
         }
     }
     let lt = link_type.map(command_word);
-    let unlink = |from: Option<&String>, query: &str, to: &[String]| {
-        let words: Vec<&String> = from.into_iter().chain(&lt).chain(to).collect();
-        format!("`tyr unlink {query}{}`", operands(&words))
+    let unlink = |from: Option<&Word>, query: &Word, to: &[Word]| {
+        let words = from.into_iter().chain(&lt).chain(to);
+        crate::hint!("`tyr unlink {}{}`", query, operands(words))
     };
     // A query names an item by its key, which another may have too.
     let key = |i: usize| {
@@ -286,10 +287,10 @@ fn commands(
             match keys.filter(|keys| keys.len() > 1) {
                 Some(keys) => {
                     let query = command_word(&format!("key in [{}]", keys.join(", ")));
-                    vec![unlink(None, &format!("--query {query} "), to)]
+                    vec![unlink(None, &crate::words!("--query {} ", query), to)]
                 }
                 None => (from.iter())
-                    .map(|(_, word)| unlink(Some(word), "", to))
+                    .map(|(_, word)| unlink(Some(word), &Word::plain(""), to))
                     .collect(),
             }
         })
@@ -418,20 +419,20 @@ impl Named<'_> {
                 projects: None,
             })
             .collect();
-        let linked = |i: usize, to: &[&Target]| -> Vec<Word> {
+        let linked = |i: usize, to: &[&Target]| -> Vec<Told> {
             (to.iter().filter(|t| has(i, t)))
                 .map(|t| (t.name(ws), command_word(t.typed)))
                 .collect()
         };
-        let both = |to: &[&Target]| -> Vec<(String, Vec<Word>, (usize, String))> {
+        let both = |to: &[&Target]| -> Vec<(String, Vec<Told>, Source)> {
             (others.iter())
                 .map(|(i, o)| (o.name(ws), linked(*i, to), (*i, command_word(o.typed))))
                 .filter(|(_, to, _)| !to.is_empty())
                 .collect()
         };
         let mut found = both(&ends);
-        let mut each: Vec<(usize, String, Vec<String>)> = Vec::new();
-        let mut unlink = |(i, word): (usize, String), to: &[Word]| {
+        let mut each: Vec<(usize, Word, Vec<Word>)> = Vec::new();
+        let mut unlink = |(i, word): Source, to: &[Told]| {
             each.push((i, word, to.iter().map(|(_, word)| word.clone()).collect()));
         };
         if found.is_empty() {

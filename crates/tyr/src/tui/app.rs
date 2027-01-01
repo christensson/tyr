@@ -1478,10 +1478,11 @@ impl App {
     fn change_elsewhere(&self, id: &str) -> String {
         let words = self.ws.tyr_in(id);
         match self.ws.project().model.readonly_external(id) {
-            true => format!(
-                "belongs to project {id}, read-only from this one: change it in its own directory (`tyr {words}tui`)"
+            true => tyr_core::hint!(
+                "belongs to project {id}, read-only from this one: change it in its own directory (`{} tui`)",
+                words
             ),
-            false => format!("belongs to project {id}: change it there (`tyr {words}tui`)"),
+            false => tyr_core::hint!("belongs to project {id}: change it there (`{} tui`)", words),
         }
     }
 

@@ -1871,7 +1871,7 @@ async fn a_readonly_external_is_served_read_only() {
             .starts_with("project 'tyr/brake-customer-reqs' is read-only from this one")
             && e.message.ends_with(&format!(
                 "(`{}`)",
-                tyr_core::api::projects::in_own_directory(&p.dir, "webui")
+                tyr_core::api::projects::in_own_directory(&p.dir, &"webui".into()).or_why()
             )),
         "{}",
         e.message

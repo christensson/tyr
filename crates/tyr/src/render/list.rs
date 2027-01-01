@@ -6,7 +6,7 @@ impl Text for ListResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = listed(self, s);
         for e in &self.elsewhere {
-            let note = format!("note: none here; {}: `{}`", e.said(), e.command());
+            let note = tyr_core::hint!("note: none here; {}: `{}`", e.said(), e.command());
             out.push_str(&format!("{}\n", s.warn(&note)));
         }
         for n in &self.notes {

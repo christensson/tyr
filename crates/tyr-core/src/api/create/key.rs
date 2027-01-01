@@ -199,7 +199,7 @@ pub(crate) fn how_to_key(ws: &Workspace, i: usize) -> Option<String> {
     };
     let next = suggest_key(ws, &it.item_type, &f.name, &at);
     let prefix = next.as_deref().and_then(number_prefix);
-    Some(format!(
+    Some(crate::hint!(
         "no key: `tyr set {} {}` gives it the next free one",
         it.short_id(),
         crate::shell::joined(

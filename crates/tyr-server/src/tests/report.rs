@@ -371,7 +371,7 @@ async fn a_report_is_what_is_asked() {
             assert!(
                 r.text.contains(&format!("\n# tyr report: {kind}\n")),
                 "{}",
-                r.command
+                r.command.or_why()
             );
             let space = if options.is_empty() { "" } else { " " };
             assert_eq!(
@@ -379,11 +379,16 @@ async fn a_report_is_what_is_asked() {
                 format!("tyr report{space}{options} --out {}", r.name)
             );
             let new = r.text.contains("quickly");
-            assert_eq!(new, !options.contains("--head v1"), "{}", r.command);
-            assert_eq!(r.uncommitted, new, "{}", r.command);
+            assert_eq!(
+                new,
+                !options.contains("--head v1"),
+                "{}",
+                r.command.or_why()
+            );
+            assert_eq!(r.uncommitted, new, "{}", r.command.or_why());
             let says = r.says.unwrap_or_default();
             assert!(says.contains("error") && !says.ends_with('\n'), "{says:?}");
-            assert!(r.text.contains(&says), "{}", r.command);
+            assert!(r.text.contains(&says), "{}", r.command.or_why());
         }
         for (args, why) in [
             (json!({"run": true}), "no result files named"),
@@ -405,9 +410,10 @@ async fn a_report_is_what_is_asked() {
         let r = ask(port, &token, &library, json!({"form": "markdown"})).unwrap();
         assert!(
             r.command
+                .or_why()
                 .starts_with(&format!("tyr --project {library} report ")),
             "{}",
-            r.command
+            r.command.or_why()
         );
         let run = json!({"run": true, "files": "test-results/run.log"});
         let (_, said) = ask(port, &token, &library, run).unwrap_err();

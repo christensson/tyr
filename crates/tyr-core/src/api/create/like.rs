@@ -448,7 +448,7 @@ impl Like {
         let name = |x: &Item| crate::graph::key_or_short(ws.project(), x);
         let words = |x: &Item| api::command_word(&name(x));
         deeper.then(|| {
-            format!(
+            crate::hint!(
                 "{} below it stood under {} and now reads as part of the new item; \
                  `tyr move {} --after {}` puts it after them",
                 name(first),
@@ -483,7 +483,11 @@ impl Like {
             let reviewed = ws.project().model.reviewed_type(link_type);
             let instead = api::point_at_command(std::slice::from_ref(&one), None, &new, &old);
             let both = api::link_command(&one, link_type, &new, reviewed);
-            format!("one that belongs to {new}: `{instead}`; to both: `{both}`")
+            crate::hint!(
+                "one that belongs to {new}: `{}`; to both: `{}`",
+                instead,
+                both
+            )
         });
         self.excused = (exceptions::excusing(&w, new, &|k| listed.sees(k)).iter())
             .map(|x| {

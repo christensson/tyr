@@ -314,7 +314,7 @@ impl Judged<'_> {
             return String::new();
         }
         let short = commit.get(..12).unwrap_or(commit);
-        format!("; to judge them at that version: {}", self.command(short))
+        crate::hint!("; to judge them at that version: `{}`", self.command(short))
     }
 }
 

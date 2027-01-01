@@ -66,8 +66,8 @@ all of them at once, and do not count it as done until each one has it.
   `for_tools` (`render/tools.rs`, applied by `mcp.rs`) rewrites a backticked `tyr …` command to
   its tool and arguments (`tyr_assign_ids`, `tyr_review (SW-1, to: SYS-2)`). So write
   hints as one command per backtick span, each name, path or text in it through
-  `api::command_word` (ADR 0075), with flags named as in the CLI, and check that
-  the rewritten form reads well (a unit test in `mcp.rs` shows the pattern).
+  `api::command_word` and the text through `hint!` (ADR 0075), with flags named as in
+  the CLI, and check that the rewritten form reads well (a unit test in `mcp.rs` shows the pattern).
 - **A title is shown as rendered, and changed as written.** Lists, reports and messages show
   the plain title; what tyr writes into Markdown goes through `formats::title_as_markdown`; a form
   that changes a title offers `Item::title_as_written` (`title_source` in `show`).

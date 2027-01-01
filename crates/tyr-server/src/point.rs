@@ -195,7 +195,7 @@ async fn check_target(
                             [] => refused(
                                 StatusCode::NOT_FOUND,
                                 "not-found",
-                                format!(
+                                tyr_core::hint!(
                                     "{from} has no link to {to} (see `tyr show {}`)",
                                     tyr_core::api::name_word(&from)
                                 ),
@@ -221,7 +221,7 @@ async fn check_target(
                 return Err(refused(
                     StatusCode::NOT_FOUND,
                     "not-found",
-                    format!(
+                    tyr_core::hint!(
                         "{} has no {link_type} link to {}: its links to it: {has} (see `tyr show {}`)",
                         name_of(&from),
                         name_of(&to),

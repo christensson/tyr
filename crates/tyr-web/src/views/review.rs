@@ -180,7 +180,9 @@ pub fn elsewhere(v: &Value, served: &[ServedProject]) -> Vec<Elsewhere> {
                 });
             Elsewhere {
                 text,
-                command: e["command"].as_str().unwrap_or("").to_string(),
+                command: (e["command"].as_str())
+                    .unwrap_or(tyr_core::shell::NO_COMMAND)
+                    .to_string(),
                 to,
             }
         })

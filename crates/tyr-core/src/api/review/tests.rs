@@ -1077,8 +1077,9 @@ fn an_externals_link_is_reviewed_there() {
     let dir = (ws.snapshot().external("ext").unwrap().location.clone())
         .unwrap()
         .path;
-    let own = crate::api::projects::in_own_directory(&dir, "");
-    assert_eq!(ws.tyr_in("ext"), format!("{} ", &own["tyr ".len()..]));
+    let own = crate::api::projects::in_own_directory(&dir, &"".into());
+    assert_eq!(ws.tyr_in("ext"), own);
+    let own = own.or_why();
     let findings = ws.findings(&[&id(1)], true, false).unwrap();
     assert!(
         findings.contains(&format!(
@@ -1163,7 +1164,11 @@ fn an_externals_links_here_are_counted() {
         panic!("{r:?}")
     };
     assert_eq!(
-        (e.project.as_str(), e.name.as_deref(), e.command.as_str()),
+        (
+            e.project.as_str(),
+            e.name.as_deref(),
+            e.command.text().unwrap()
+        ),
         ("ext", Some("Outer"), "tyr --project ext review --list")
     );
     let links: Vec<_> = (e.links.iter())

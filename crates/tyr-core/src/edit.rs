@@ -862,7 +862,7 @@ impl Doc {
             r.attr("id").is_some() && r.open.start < self.line_end(at) && at < end
         };
         let edit = match self.parsed.raw.iter().find(around) {
-            Some(raw) => format!(
+            Some(raw) => crate::hint!(
                 " (`tyr edit {}`)",
                 crate::api::name_word(&moving::name_in(model, self, raw))
             ),

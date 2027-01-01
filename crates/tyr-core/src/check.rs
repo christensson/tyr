@@ -359,9 +359,16 @@ fn another_value(numbered: Option<&Project>, field: &str, value: &str, name: &st
         Some(p) => {
             let next = crate::api::create::next_free(p, field, prefix);
             let value = crate::shell::joined(field, &next, str::to_string);
-            format!("the next free is {next} (`tyr set {name} --field {value}`)")
+            crate::hint!(
+                "the next free is {next} (`tyr set {} --field {}`)",
+                name,
+                value
+            )
         }
-        None => format!("give one of them another value (`tyr set {name} --field {field}=VALUE`)"),
+        None => crate::hint!(
+            "give one of them another value (`tyr set {} --field {field}=VALUE`)",
+            name
+        ),
     }
 }
 
@@ -1300,7 +1307,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                     .map(|l| crate::scan::short_id(&l.target).to_string())
                     .collect();
                 let command = match lost.is_empty() {
-                    true => format!(
+                    true => crate::hint!(
                         " (`tyr link {} {} TARGET`)",
                         crate::api::name_word(&crate::graph::unique_name(project, graph, it)),
                         c.link
@@ -1453,7 +1460,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 it.col,
                 Severity::Warning,
                 Code::Placeholder,
-                format!(
+                crate::hint!(
                     "the text is still the placeholder of the template {} (`{shown}`): write \
                      the real one (`tyr set {} --text TEXT`)",
                     name.display().to_string().replace('\\', "/"),
@@ -1470,7 +1477,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             it.col,
             Severity::Warning,
             Code::Placeholder,
-            format!(
+            crate::hint!(
                 "{what} is still the template's placeholder (`TODO: …`): write the real one \
                  (`tyr set {} {flag} {value}`)",
                 crate::api::name_word(&crate::graph::key_or_short(project, it))
@@ -2213,11 +2220,12 @@ fn plain_keys(w: &World) -> Vec<Diagnostic> {
                     || id[..8].to_string(),
                     |it| crate::graph::key_or_short(project, it),
                 ),
-                None => crate::shell::word(file, |f| crate::shell::single_quoted(f, "/._-+:@,")),
+                None => file.to_string(),
             };
+            let quoted = |f: &str| crate::shell::single_quoted(f, "/._-+:@,");
             let word = match &p.host {
                 Some(_) => crate::api::name_word(&from),
-                None => from.clone(),
+                None => crate::shell::word(file, quoted),
             };
             let how = if fix {
                 "`tyr check --fix` writes it as a reference".to_string()
@@ -2228,13 +2236,15 @@ fn plain_keys(w: &World) -> Vec<Diagnostic> {
                     p.mentions, elsewhere[&p.key], p.key
                 )
             } else if p.mentions > 1 {
-                format!(
-                    "it stands {} times in {from}'s text: `tyr ref {word} --all` writes it and every other key there as references",
-                    p.mentions
+                crate::hint!(
+                    "it stands {} times in {from}'s text: `tyr ref {} --all` writes it and every other key there as references",
+                    p.mentions,
+                    word
                 )
             } else {
-                format!(
-                    "`tyr ref {word} {}` writes it as a reference",
+                crate::hint!(
+                    "`tyr ref {} {}` writes it as a reference",
+                    word,
                     crate::api::name_word(&p.key)
                 )
             };

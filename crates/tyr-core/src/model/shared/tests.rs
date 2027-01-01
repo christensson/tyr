@@ -288,8 +288,8 @@ fn a_source_that_cannot_be_found() {
         "{e}"
     );
     // The model's own `path:` comes before the user's file, so only a file of the project helps.
-    let hint = |e: &str, dir: &Path, command: &str| {
-        let there = crate::api::projects::in_own_directory(dir, command);
+    let hint = |e: &str, dir: &Path, command: &'static str| {
+        let there = crate::api::projects::in_own_directory(dir, &command.into()).or_why();
         let line = e.lines().nth(1).unwrap();
         assert_eq!(line, format!("Say where a copy of it is: `{there}`"), "{e}");
     };

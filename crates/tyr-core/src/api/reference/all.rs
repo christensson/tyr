@@ -9,6 +9,7 @@ use super::{RefArgs, RefResult, findings_of, place_of};
 use crate::api::{ItemSummary, Workspace, command_word, name_word, new_findings};
 use crate::edit::PlainKey;
 use crate::graph::item_key;
+use crate::shell::Word;
 use crate::{Result, bail};
 
 /// What `ref` with `all` wrote.
@@ -92,16 +93,18 @@ enum Why {
 
 impl Why {
     /// What to tell of the key `p`, left in the text of `from`, a word of a command.
-    fn say(&self, p: &PlainKey, from: &str) -> String {
+    fn say(&self, p: &PlainKey, from: &Word) -> String {
         let key = &p.key;
         match self {
             Why::Shared => {
                 "two items have this key, or its item's id (`tyr check` names them)".into()
             }
             Why::NoId => "its item has no id yet; `tyr check --fix` gives it one".into(),
-            Why::Elsewhere(id) if p.mentions == 1 => format!(
-                "project {id} has an item with this key too; `tyr ref {from} {}` refers to this project's, `tyr ref {from} {}` to the other",
+            Why::Elsewhere(id) if p.mentions == 1 => crate::hint!(
+                "project {id} has an item with this key too; `tyr ref {} {}` refers to this project's, `tyr ref {} {}` to the other",
+                from,
                 name_word(key),
+                from,
                 name_word(&format!("{id}:{key}"))
             ),
             Why::Elsewhere(id) => format!(
@@ -150,7 +153,7 @@ fn left(
     path: &std::path::Path,
     rel: &str,
     only: Option<&str>,
-    from: &str,
+    from: &Word,
     keys: &Keys,
 ) -> Result<Vec<String>> {
     let p = ws.project();
@@ -165,11 +168,12 @@ fn left(
             continue;
         }
         let name = host.map(|it| crate::graph::key_or_short(p, it));
+        let host_word = name.as_deref().map(name_word);
         let place = match &name {
             Some(n) if only.is_none() => format!(" in {n}"),
             _ => String::new(),
         };
-        let why = keys.leave[&found.key].say(&found, name.as_deref().unwrap_or(from));
+        let why = keys.leave[&found.key].say(&found, host_word.as_ref().unwrap_or(from));
         let at = (found.key.clone(), name);
         out.insert(at, format!("{}{place}: {why}", found.key));
     }

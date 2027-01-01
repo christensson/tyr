@@ -42,10 +42,11 @@ pub(super) fn no_test_function(
         false => unique_name(project, graph, it),
     };
     let name = name_word(&name);
-    let gone = format!("if the test is gone, delete it (`tyr delete {name}`)");
+    let gone = crate::hint!("if the test is gone, delete it (`tyr delete {}`)", name);
     match why {
-        NoTest::Above(code) => format!(
-            "stands above no test function, but above {code}: move it above its test (`tyr move {name} --line N`) or, {gone}"
+        NoTest::Above(code) => crate::hint!(
+            "stands above no test function, but above {code}: move it above its test (`tyr move {} --line N`) or, {gone}",
+            name
         ),
         NoTest::Parted(code, line) => format!(
             "stands above no test function: a blank line parts it from {code} on line {line}; if that is its test, take the blank line away, and {gone}"
@@ -53,8 +54,9 @@ pub(super) fn no_test_function(
         NoTest::Off(condition, line) => format!(
             "its test is switched off by `{condition}` on line {line}, so it never runs: switch it on, or, {gone}"
         ),
-        NoTest::Nothing => format!(
-            "stands above no test function: no code follows right below its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
+        NoTest::Nothing => crate::hint!(
+            "stands above no test function: no code follows right below its comment; move it above its test (`tyr move {} --line N`) or, {gone}",
+            name
         ),
     }
 }
@@ -159,11 +161,21 @@ pub(super) struct There<'a> {
 
 impl There<'_> {
     /// `it`, an item there, as a message names it and as a command does.
-    fn names(&self, it: &Item) -> (String, String) {
-        let name = crate::graph::unique_name(self.project, self.graph, it);
+    fn names(&self, it: &Item) -> (String, crate::shell::Word) {
+        let name = self.name(it);
+        let word = name_word(&self.seen_from_here(&name));
+        (name, word)
+    }
+
+    fn name(&self, it: &Item) -> String {
+        crate::graph::unique_name(self.project, self.graph, it)
+    }
+
+    /// The name of an item there, as an argument names it in the opened project.
+    fn seen_from_here(&self, name: &str) -> String {
         match self.pid {
-            Some(pid) => (name.clone(), name_word(&format!("{pid}:{name}"))),
-            None => (name.clone(), name_word(&name)),
+            Some(pid) => format!("{pid}:{name}"),
+            None => name.to_string(),
         }
     }
 
@@ -210,9 +222,11 @@ pub(super) fn review_diags(
                 None if there.other_version => format!(
                     "reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits){FIRST_GET_IT}"
                 ),
-                None => format!(
+                None => crate::hint!(
                     "reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits): read \
-                     both items, then confirm the link again (`tyr review {from} --to {to_command}`)"
+                     both items, then confirm the link again (`tyr review {} --to {}`)",
+                    from,
+                    to_command
                 ),
             },
         ));
@@ -243,11 +257,14 @@ pub(super) fn review_diags(
                         ),
                         None => format!("{to} changed since the link was reviewed. See"),
                     };
-                    format!(
+                    crate::hint!(
                         "'{}' link to {to} is suspect: {why} what changed (`tyr review --list \
-                         --to {to_command}`); if the link still holds, confirm it (`tyr review \
-                         {from} --to {to_command}`)",
-                        l.link_type
+                         --to {}`); if the link still holds, confirm it (`tyr review \
+                         {} --to {}`)",
+                        l.link_type,
+                        to_command,
+                        from,
+                        to_command
                     )
                 }
             },
@@ -282,10 +299,12 @@ pub(super) fn review_diags(
                     "'{}' link to {to} has not been reviewed{FIRST_GET_IT}",
                     l.link_type
                 ),
-                None => format!(
+                None => crate::hint!(
                     "'{}' link to {to} has not been reviewed: read both items, then confirm it \
-                     (`tyr review {from} --to {to_command}`)",
-                    l.link_type
+                     (`tyr review {} --to {}`)",
+                    l.link_type,
+                    from,
+                    to_command
                 ),
             },
         )),
@@ -337,7 +356,7 @@ pub(super) fn dangling_link(
         Some(p) if uuid::Uuid::parse_str(&l.target).is_err() => format!("{p}:{}", l.target),
         _ => l.target.clone(),
     };
-    format!(
+    crate::hint!(
         "link '{}' points to {}, which {there} or remove the link, which ends this trace \
          (`{}`)",
         l.link_type,
@@ -354,7 +373,8 @@ pub(super) fn obsolete_message(
     there: &There,
     target: &Item,
 ) -> String {
-    let (name, to) = there.names(target);
+    let name = there.name(target);
+    let to = there.seen_from_here(&name);
     let shown = match there.pid {
         Some(pid) => format!("{name} in project '{pid}'"),
         None => name.clone(),
@@ -375,7 +395,7 @@ pub(super) fn obsolete_message(
         Some(_) => " as found here. Is that copy up to date (`tyr projects`)? If it is,",
         None => ":",
     };
-    format!(
+    crate::hint!(
         "'{}' link to {shown}, which is obsolete{first} point it at the item that replaced it \
          (`{}`); without a replacement, removing it (`{}`) ends this trace",
         l.link_type,
@@ -424,8 +444,8 @@ pub(super) fn duplicate_id(
     let which: &[&Item] = if more { &[it] } else { &[it, first] };
     let deletes: Vec<String> = (which.iter())
         .map(|x| match x.location() {
-            at if at.contains(' ') => format!("`tyr delete {}`", command_word(&at)),
-            at => format!("`tyr delete {}`", name_word(&at)),
+            at if at.contains(' ') => crate::hint!("`tyr delete {}`", command_word(&at)),
+            at => crate::hint!("`tyr delete {}`", name_word(&at)),
         })
         .collect();
     let which = format!(" ({})", deletes.join(" or "));

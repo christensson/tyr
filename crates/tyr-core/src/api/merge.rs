@@ -222,7 +222,7 @@ impl NotKept {
         for s in &self.sides {
             for l in &s.items {
                 let show = match l.change {
-                    What::Changed => format!(
+                    What::Changed => crate::hint!(
                         " ({}; `tyr diff --base {} --head {m} {}`)",
                         l.parts.join(", "),
                         name_word(&s.name),
@@ -246,7 +246,7 @@ impl NotKept {
         }
         for r in &self.retired {
             let show = match &r.from {
-                Some(from) => format!(
+                Some(from) => crate::hint!(
                     " (`tyr diff --base {} --head {} {}`)",
                     short(from),
                     name_word(&r.by),
@@ -275,7 +275,7 @@ impl NotKept {
         let head =
             (self.merge.as_deref()).map_or(String::new(), |m| format!(" --head {}", short(m)));
         let diff = |base: &str, head: &str, item: &ItemSummary| {
-            format!(
+            crate::hint!(
                 "`tyr diff --base {base}{head} {}`",
                 command_word(self.name(item))
             )
@@ -344,7 +344,7 @@ impl NotKept {
             Some(m) => format!("`tyr diff --commit {}` shows it", short(m)),
             None => {
                 let all: Vec<String> = (bases.iter())
-                    .map(|b| format!("`tyr diff --base {}`", name_word(b)))
+                    .map(|b| crate::hint!("`tyr diff --base {}`", name_word(b)))
                     .collect();
                 let show = if all.len() == 1 { "shows" } else { "show" };
                 format!("{} {show} it", all.join(" and "))
@@ -375,7 +375,7 @@ impl NotKept {
             } else {
                 ("one", "them")
             };
-            out.push(format!(
+            out.push(crate::hint!(
                 "warning: {names} {are} obsolete by {by} and the other branch changed {them}; \
                  bring {one} back (`tyr obsolete {} --undo`) or leave {it} so on purpose",
                 command_word(self.name(&first.item)),
@@ -386,7 +386,7 @@ impl NotKept {
             let (are, them) = are(n);
             let how = match (&self.merge, &first.from) {
                 (Some(m), _) => format!("`tyr diff --commit {}` shows how", short(m)),
-                (None, Some(from)) => format!(
+                (None, Some(from)) => crate::hint!(
                     "`tyr diff --base {} --head {}` shows how",
                     short(from),
                     name_word(&first.by)
