@@ -202,7 +202,7 @@ fn form_commands_do_what_the_forms_do() {
         write_file(
             d.path(),
             "tyr-model.yaml",
-            "items:\n  - name: req\n    files: [markdown]\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: why, type: markdown}\n      - {name: status, type: string}\nlinks:\n  - {name: refines, from: req, to: req, review: true}\n",
+            "items:\n  - name: req\n    files: [markdown]\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: why, type: markdown}\n      - {name: status, type: string}\n  - name: spec\n    files: [markdown]\n    fields:\n      - {name: status, type: text}\nlinks:\n  - {name: refines, from: req, to: req, review: true}\n",
         );
         let mut text =
             String::from("# Needs\n\nBefore.\n\nIt's `one` $HOME \\\nEOF\n\"two\"\n\n- a\n- b\n");

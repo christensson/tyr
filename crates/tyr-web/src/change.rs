@@ -581,6 +581,11 @@ fn some_names<S: AsRef<str>>(names: &[S], total: usize, n: usize) -> String {
     }
 }
 
+/// What `set` is given of a field, as a word of its command.
+fn set_word(model: &Value, arg: &str) -> Word {
+    shell_word(&crate::edit::field_given(model, arg))
+}
+
 /// The command that does what the form does, each of the items named.
 fn command(verb: &str, names: &[String], rest: &Word) -> Word {
     let names = names.iter().map(|n| shell_word(n));
@@ -1127,7 +1132,7 @@ fn form() -> AnyView {
             </div>
             {part(move || (c.mode.get() == Mode::Set).then(|| lacking_lines(&common.get(), types, leave_out)))}
             {part(move || writes.get().map(|_| names.with(|n| crate::effects::command_view(Some(match asked.get() {
-                    Some(a) => command("set", n, &shell_word(&a.arg)),
+                    Some(a) => command("set", n, &s.model.with_untracked(|m| set_word(m, &a.arg))),
                     None => match old.get().filter(|_| !adds()) {
                         Some(l) => {
                             let to = (c.links.get() == Links::Point).then(to_name);
@@ -1646,7 +1651,11 @@ mod tests {
         for (a, shown) in &forms {
             let arg = a["fields"][0].as_str().unwrap();
             assert_eq!(
-                command("set", &named(&a["items"]), &shell_word(arg)),
+                command(
+                    "set",
+                    &named(&a["items"]),
+                    &set_word(&crate::effects::form_model(), arg)
+                ),
                 *shown
             );
         }

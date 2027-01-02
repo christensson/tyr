@@ -790,18 +790,19 @@ fn body() -> AnyView {
     };
     let command = move || {
         let a = args();
+        // What the form would refuse is shown, and not to be copied.
+        let whole = missing().is_empty();
         if let Some(items) = a["items"].as_array() {
             let cmd = new_item::items_command(&ty.get(), &file.get_value(), items);
             // On Windows it names a file that is not there.
-            return crate::effects::command_view(Some(cmd), !shell::on_windows());
+            return crate::effects::command_view(Some(cmd), whole && !shell::on_windows());
         }
         let name = |id: &str| {
             crate::finder::known(id).map_or_else(|| id.to_string(), |i| crate::finder::name(&i))
         };
-        let long = |n: &str| fields.with(|f| f.iter().any(|x| x.name == n && x.long()));
         let placed = st().new.with(|n| n.as_ref().is_none_or(|n| n.at.is_some()));
-        let cmd = placed.then(|| new_item::command(&a, &name, &long));
-        crate::effects::command_view(cmd, true)
+        let cmd = placed.then(|| model2.with_untracked(|m| new_item::command(&a, &name, m)));
+        crate::effects::command_view(cmd, whole)
     };
     let make = move || {
         if busy.get_untracked() || !missing().is_empty() || untrack(items).is_empty() {

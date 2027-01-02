@@ -118,6 +118,16 @@ pub fn copy_command(ev: &web_sys::MouseEvent) {
     }
 }
 
+/// Of the model that `shells.rs` runs them with, the fields of several lines; `status` is one
+/// only for another type than that of the items.
+#[cfg(test)]
+pub fn form_model() -> Value {
+    serde_json::json!({"items": [
+        {"name": "req", "fields": [{"name": "why", "type": "markdown"}, {"name": "status", "type": "string"}]},
+        {"name": "spec", "fields": [{"name": "status", "type": "text"}]},
+    ]})
+}
+
 /// What the forms send (`args` of the operation `op`) beside the command they show for it, as
 /// `crates/tyr/tests/cli/shells.rs` runs it, and how they name an item.
 #[cfg(test)]

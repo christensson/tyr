@@ -637,12 +637,8 @@ pub(super) fn items_command(ty: &str, file: &str, items: &[Value]) -> Word {
 }
 
 /// The command `create`'s arguments `a` for one item stand for; `name` gives an item's name for
-/// its id, `long` says whether a field takes a text of several lines.
-pub(super) fn command(
-    a: &Value,
-    name: &dyn Fn(&str) -> String,
-    long: &dyn Fn(&str) -> bool,
-) -> Word {
+/// its id, `model` is the project's.
+pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String, model: &Value) -> Word {
     let s = |k: &str| a[k].as_str().map(str::to_string);
     let like = s("like").map(|id| option("--like", &name(&id)));
     let of_type = s("type").map(|t| words!("{t}"));
@@ -686,12 +682,7 @@ pub(super) fn command(
             .collect()
     };
     for x in list("fields") {
-        // `@` would name a file to read the text from.
-        let x = match x.split_once('=') {
-            Some((n, v)) if v.starts_with('@') && long(n) => format!("{n}=@{v}"),
-            _ => x,
-        };
-        add(option("-f", &x));
+        add(option("-f", &crate::edit::field_given(model, &x)));
     }
     for x in list("link") {
         let named = x.split_once('=').map(|(l, id)| format!("{l}={}", name(id)));

@@ -569,6 +569,20 @@ pub fn type_fields_in(m: &Value, ty: &str) -> Vec<FieldSpec> {
     .collect()
 }
 
+/// `field=value` as the command line takes it: the value of a field that any item type of the model
+/// `m` has as one of several lines would name a file by a first `@`.
+pub fn field_given(m: &Value, given: &str) -> String {
+    let long = |name: &str| {
+        (m["items"].as_array().into_iter().flatten())
+            .flat_map(|t| t["fields"].as_array().into_iter().flatten())
+            .any(|f| f["name"] == name && (f["type"] == "text" || f["type"] == "markdown"))
+    };
+    match given.split_once('=') {
+        Some((name, value)) if value.starts_with('@') && long(name) => format!("{name}=@{value}"),
+        _ => given.to_string(),
+    }
+}
+
 /// The fields a derived field's template reads that the item lacks (`fields` are the
 /// item's values): why it has no value. Its document's fields (`doc.NAME`) are not named.
 pub fn needs(

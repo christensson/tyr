@@ -821,7 +821,8 @@ line in it would be another tomorrow.
   kept in the tab (sessionStorage), so that a page loaded again still offers **Undo the split**; the
   server says after each change whether that is possible, and the button goes when it is not.
 - **A form's command** (`effects::command_view`, `.command`; a chapter's form has the same in HTML) is a
-  `pre.cmd` with **Copy** at its right, both gone while there is nothing to do. It is whole (ADR 0075),
+  `pre.cmd` with **Copy** at its right, both gone while there is nothing to do; **Copy** alone
+  while a new item still lacks an answer. It is whole (ADR 0075),
   wraps at any character and scrolls from 10em on, so that the buttons below it stay; it keeps its place while the
   form is typed in. Where there is no command, why stands in the box, without **Copy**.
 - **Move…** (`moving.rs`, ADR 0051) is a form in the item pane under the actions, as wide as

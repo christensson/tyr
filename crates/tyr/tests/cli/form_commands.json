@@ -26,7 +26,7 @@
         ],
         "unreviewed": false
       },
-      "command": "tyr create req reqs.md --title '#1 isn'\\''t -- \"it\"' --text='- It'\\''s \"on\"; costs $5 `x` \\\n\n  '\\''two'\\''  spaces\\\\\n\n\nEnd $(echo x> stray.txt) & more !! é\nEOF' -f key=N-1 -f 'why=@@one\n\n'\\''two'\\'' \\n \"q\"\n' -f status=@done -l refines=R-1"
+      "command": "tyr create req reqs.md --title '#1 isn'\\''t -- \"it\"' --text='- It'\\''s \"on\"; costs $5 `x` \\\n\n  '\\''two'\\''  spaces\\\\\n\n\nEnd $(echo x> stray.txt) & more !! é\nEOF' -f key=N-1 -f 'why=@@one\n\n'\\''two'\\'' \\n \"q\"\n' -f status=@@done -l refines=R-1"
     },
     {
       "op": "create",
@@ -93,6 +93,20 @@
         ]
       },
       "command": "tyr set R-1 R-2 R-3 'status=it'\\''s \"so\"'"
+    },
+    {
+      "op": "set",
+      "args": {
+        "items": [
+          "10000000-0000-4000-8000-000000000000",
+          "20000000-0000-4000-8000-000000000000",
+          "30000000-0000-4000-8000-000000000000"
+        ],
+        "fields": [
+          "status=@reqs.md"
+        ]
+      },
+      "command": "tyr set R-1 R-2 R-3 status=@@reqs.md"
     },
     {
       "op": "link",

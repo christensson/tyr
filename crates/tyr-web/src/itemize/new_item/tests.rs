@@ -317,7 +317,7 @@ fn places_offered_and_sent() {
     a["fields"] = json!(["key=R-4", "why=One.\nTwo."]);
     a["link"] = json!(["refines=id-S-1"]);
     let name = |id: &str| id.trim_start_matches("id-").to_string();
-    let command = |a: &Value, name: &dyn Fn(&str) -> String| command(a, name, &|n| n == "why");
+    let command = |a: &Value, name: &dyn Fn(&str) -> String| command(a, name, &Value::Null);
     assert_eq!(
         command(&a, &name),
         "tyr create req reqs/a.md --under Tests --first --line 44 --title 'Stay dry' --text 'One.\nTwo.' -f key=R-4 -f 'why=One.\nTwo.' -l refines=S-1"
@@ -683,7 +683,7 @@ fn a_first_document_is_asked_for() {
     assert!(n.same(&there));
     let a = json!({"type": "need", "file": "reqs/a.md", "doc_title": "Our needs", "title": "Dry"});
     assert_eq!(
-        command(&a, &|id: &str| id.to_string(), &|_| false),
+        command(&a, &|id: &str| id.to_string(), &Value::Null),
         "tyr create need reqs/a.md --doc-title 'Our needs' --title Dry"
     );
     let old = json!({"new": n, "page": null, "host": "", "opener": "", "title": "", "text": "",
@@ -954,7 +954,7 @@ fn the_command_holds_every_text_whole() {
     let (forms, name) = crate::effects::form_commands("create");
     let shown = |a: &Value| match a["items"].as_array() {
         Some(items) => items_command("req", "reqs.md", items),
-        None => command(a, &name, &|n| n == "why"),
+        None => command(a, &name, &crate::effects::form_model()),
     };
     for (a, shown_then) in &forms {
         assert_eq!(shown(a), *shown_then);

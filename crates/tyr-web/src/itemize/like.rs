@@ -485,7 +485,7 @@ mod tests {
         );
         let name = |id: &str| id.replace("id-", "SW-");
         assert_eq!(
-            new_item::command(&a, &name, &|_| false),
+            new_item::command(&a, &name, &Value::Null),
             "tyr create --like SW-1 --title New -f key=SW-2"
         );
         let a = sent(&["level=C"], &["refines=sys-3"], false);

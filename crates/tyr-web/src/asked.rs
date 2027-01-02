@@ -30,10 +30,6 @@ pub struct Asked {
 }
 
 impl Asked {
-    /// Whether it takes a text of several lines, as [`crate::edit::FieldSpec::long`].
-    pub fn long(&self) -> bool {
-        self.kind == "text" || self.kind == "markdown"
-    }
     /// Whether it is typed for each item: no fixed value, nor a key offered.
     pub fn typed(&self) -> bool {
         self.values.is_empty() && (!self.unique || self.optional)
