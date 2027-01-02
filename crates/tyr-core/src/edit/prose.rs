@@ -215,25 +215,6 @@ pub(crate) fn prose_edited(
             "that edit would change an item; give text outside the items"
         );
     }
-    // An added text that a comment or a code fence it opens runs on after.
-    if !matches!(edit, ProseEdit::Replace { .. }) {
-        let grown = out.len() as isize - doc.text.len() as isize;
-        let now: std::collections::HashSet<(usize, usize)> = (super::places::heads(&check).iter())
-            .map(|h| (h.at, h.level))
-            .collect();
-        let was = super::places::heads(&doc);
-        let lost = was.iter().find(|h| {
-            let below = h.at.saturating_add_signed(grown);
-            !now.contains(&(h.at, h.level)) && !now.contains(&(below, h.level))
-        });
-        if let Some(h) = lost {
-            bail!(
-                InvalidInput,
-                "that text would hide the heading '{}' below it: close its comment (`-->`) or code fence",
-                h.text
-            );
-        }
-    }
     if write {
         doc.save_checked(&out, model, check)?;
     } else {

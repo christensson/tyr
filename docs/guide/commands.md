@@ -217,7 +217,8 @@ without headings and prose (a last line names `--outline`).
 **To edit the prose** outside items:
 
 - `--replace OLD --with NEW` changes it (`--line N`: the place on or after line N, where the
-  text stands several times);
+  text stands several times). As every write of a Markdown file, it is refused where it would
+  leave a comment or a code fence open over a heading or an item below;
 - `--add TEXT` adds a heading or paragraph at the end (creating the file) or
   `--before`/`--after` an item or heading, or `--under` a heading: after its own text and
   items, a heading as its last subchapter. A heading in TEXT of the same or a higher level

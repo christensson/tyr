@@ -813,22 +813,78 @@ impl Doc {
 
     /// Refuse to write `new_text`, for every write of a file with items and every look before
     /// one: around a merge conflict ([`crate::scan::conflicts`]), where a write takes one away
-    /// or the file holds none after it, and where it would change the code of a source file.
+    /// or the file holds none after it, where it would change the code of a source file, and
+    /// where it would hide what stands below it in a Markdown document.
     fn may_become(&self, new_text: &str, model: &Model) -> Result<()> {
         if let Some(e) = self.code_changed(new_text, model) {
             return Err(e);
         }
+        if let Some(e) = self.hides_below(new_text) {
+            return Err(e);
+        }
         let held = |text: &str| crate::scan::conflicts(text, None, &*self.format);
-        let after = held(new_text);
-        let (Some(first), true) = (after.first(), after.len() >= held(&self.text).len()) else {
+        let (before, after) = (held(&self.text), held(new_text));
+        if after.is_empty() || after.len() < before.len() {
             return Ok(());
+        }
+        let file = model.rel_path(&self.path);
+        let Some(first) = before.first() else {
+            bail!(
+                Conflict,
+                "that would bring an unresolved merge conflict into {file}; resolve it first"
+            );
         };
+        // The line in the file as it is: nothing is written.
         bail!(
             Conflict,
-            "{}:{} holds an unresolved merge conflict; resolve it first",
-            model.rel_path(&self.path),
-            new_text[..first.start].matches('\n').count() + 1
+            "{file}:{} holds an unresolved merge conflict; resolve it first",
+            self.text[..first.start].matches('\n').count() + 1
         )
+    }
+
+    /// Why `new_text` would hide what stands unchanged below the change in a Markdown document:
+    /// a comment, a code fence or front matter that it leaves open runs on over a heading, or a
+    /// comment over an item.
+    fn hides_below(&self, new_text: &str) -> Option<crate::Error> {
+        use crate::markdown::{Hidden, heads_and_hidden};
+        if !self.layout.markdown || self.text == new_text {
+            return None;
+        }
+        let (was, now): (Vec<&str>, Vec<&str>) =
+            (self.text.lines().collect(), new_text.lines().collect());
+        let same = (was.iter().rev().zip(now.iter().rev()))
+            .take_while(|(a, b)| a == b)
+            .count();
+        // A byte order mark is the file's, and no line is another without it.
+        let (heads, before) = heads_and_hidden(self.text.trim_start_matches('\u{feff}'));
+        let (_, after) = heads_and_hidden(new_text.trim_start_matches('\u{feff}'));
+        // What line `k` is hidden in then, if it is not today and stands below the change.
+        let newly = |k: usize| {
+            let below = k + same >= was.len() && k < was.len();
+            let then = below.then(|| after[k + now.len() - was.len()]).flatten();
+            then.filter(|&h| before[k] != Some(h))
+        };
+        let close = "close its comment (`-->`) or code fence";
+        if let Some((t, in_)) = heads.iter().find_map(|(k, _, t)| Some((t, newly(*k)?))) {
+            return Some(match in_ {
+                Hidden::FrontMatter => err!(
+                    InvalidInput,
+                    "that text would make the heading '{t}' below it part of front matter: do not start the document with `---`"
+                ),
+                _ => err!(
+                    InvalidInput,
+                    "that text would hide the heading '{t}' below it: {close}"
+                ),
+            });
+        }
+        let line = |at: usize| self.text[..at].matches('\n').count();
+        let item = (self.parsed.raw.iter())
+            .find(|r| newly(line(r.open.start)) == Some(Hidden::Comment))?;
+        Some(err!(
+            InvalidInput,
+            "that text would hide the item {} below it: {close}",
+            crate::scan::short_id(item.attr("id").unwrap_or_default())
+        ))
     }
 
     /// Why `new_text` would change the file's code ([`leaving::code_differs`]), and what to

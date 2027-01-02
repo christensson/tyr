@@ -366,6 +366,14 @@ fn a_write_only_takes_a_conflict_away() {
             ("set", json!({"item": "R-1", "fields": ["note=x"]})),
             ("set", json!({"item": "R-1", "text": "New."})),
             (
+                "create",
+                json!({"type": "req", "before": "R-1", "title": "X", "text": "A.\n\nB."}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "replace": "# A", "with": "# A\n\nIntro."}),
+            ),
+            (
                 "link",
                 json!({"from": "R-1", "link_type": "refines", "to": "R-3"}),
             ),
@@ -373,7 +381,6 @@ fn a_write_only_takes_a_conflict_away() {
             ("delete", json!({"items": ["R-3", "R-1"]})),
             ("move", json!({"items": ["R-3"], "to": "a.md"})),
             ("move", json!({"items": ["R-1"], "to": "b.md"})),
-            ("move", json!({"items": ["R-2"], "to": "b.md"})),
             (
                 "create",
                 json!({"type": "req", "file": "a.md", "title": "X"}),
@@ -392,18 +399,30 @@ fn a_write_only_takes_a_conflict_away() {
                 "{op} {args}: {}",
                 e.message
             );
+            // The line it has in the file as it is, however many the write would add above it.
             assert!(
                 e.message
-                    .contains("holds an unresolved merge conflict; resolve it first"),
+                    .contains("a.md:3 holds an unresolved merge conflict; resolve it first"),
                 "{op} {args}: {}",
                 e.message
             );
             assert_eq!(contents(d.path()), before, "{op} {args}");
         }
-        let e = run(&mut ws, "obsolete", json!({"item": "R-1"}))
-            .err()
-            .unwrap();
-        assert!(e.message.starts_with("a.md:3 holds"), "{}", e.message);
+        // Into a file that holds none: it has no line there.
+        for (op, args) in [
+            ("move", json!({"items": ["R-2"], "to": "b.md"})),
+            ("set", json!({"item": "R-3", "text": conflict})),
+        ] {
+            let e = run(&mut ws, op, args).err().unwrap();
+            assert_eq!(e.kind, crate::ErrorKind::Conflict);
+            assert!(
+                e.message
+                    .contains("that would bring an unresolved merge conflict into b.md"),
+                "{}",
+                e.message
+            );
+            assert_eq!(contents(d.path()), before);
+        }
         // The other file is repaired, this one left; both conflicts are still errors.
         run(&mut ws, "assign_ids", json!({})).unwrap();
         let now = contents(d.path());
@@ -2101,4 +2120,160 @@ fn a_write_reads_a_file_rewritten_after_its_parse() {
     );
     let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
     assert_eq!(shown(&mut ws), shown(fresh));
+}
+
+/// <tyr-item id="0b245bbf-3ea5-4059-92b1-4df5bd59ec17" type="unittest">
+/// No write of a Markdown file leaves a comment, a code fence or front matter open over a
+/// heading or an item below it: an item's title, text or field, a new item, text added or
+/// replaced; each names what it would hide, and no file changes. A comment closed on its line or
+/// a later one, one in code or within a line, and one with nothing below it are written as
+/// given; where the document has an open comment already, other writes are none of its.
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_write_hides_what_stands_below() {
+    let item = |n: u32, text: &str| {
+        format!(
+            "<tyr-item id=\"7aa15014-0a1b-4c2d-8e3f-00000000000{n}\" type=\"req\" key=\"R-{n}\">\n\n{text}\n\n</tyr-item>\n"
+        )
+    };
+    let doc = format!(
+        "# A\n\nIntro.\n\n{}\n## Next\n\n{}",
+        item(1, "One."),
+        item(2, "Two.")
+    );
+    for (nl, tail) in [("\n", ""), ("\r\n", ""), ("\n", "\n<!-- left open\n")] {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("a.md");
+        let doc = (doc.clone() + tail).replace('\n', nl);
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            concat!(
+                "files:\n  - {name: markdown, tags: hidden}\n",
+                "items:\n  - name: req\n    fields:\n",
+                "      - {name: key, type: string, unique: true}\n",
+                "      - {name: note, type: markdown}\n",
+            ),
+        )
+        .unwrap();
+        let run = |op: &str, args: Value| {
+            std::fs::write(&path, &doc).unwrap();
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            let r = find(op).unwrap().run(&mut ws, args).map(|_| ());
+            (r, std::fs::read_to_string(&path).unwrap())
+        };
+        let next = "would hide the heading 'Next' below it";
+        for (op, args, why) in [
+            ("set", json!({"item": "R-1", "text": "<!-- x"}), next),
+            (
+                "set",
+                json!({"item": "R-1", "text": "A.\n\n  <!-- x\ny"}),
+                next,
+            ),
+            (
+                "set",
+                json!({"item": "R-1", "replace": "One.", "with": "<!-- x"}),
+                next,
+            ),
+            (
+                "set",
+                json!({"item": "R-1", "fields": ["note=A.\n\n<!-- x"]}),
+                next,
+            ),
+            (
+                "create",
+                json!({"type": "req", "after": "R-1", "title": "T", "text": "<!-- x"}),
+                next,
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "replace": "Intro.", "with": "<!-- x"}),
+                next,
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "add": "<!-- x", "after": "R-1"}),
+                next,
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "add": "```\nx", "after": "R-1"}),
+                "would change an item",
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "add": "<!-- x", "under": "Next"}),
+                "",
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "add": "<!-- x", "before": "R-2"}),
+                "would hide the item 7aa15014 below it",
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "replace": "# A", "with": "---\nx: 1\n\n# A"}),
+                "",
+            ),
+        ] {
+            let (r, now) = run(op, args.clone());
+            match (why, r) {
+                ("", r) => assert!(r.is_ok(), "{args}: {:?}", r.err()),
+                (why, Ok(())) => panic!("{args} was written, not refused: {why}"),
+                (why, Err(e)) => {
+                    assert!(e.message.contains(why), "{args}: {}", e.message);
+                    assert_eq!(now, doc, "{args}");
+                }
+            }
+        }
+        for text in [
+            "<!-- x -->",
+            "<!-- x\n\ny -->",
+            "See <!-- x",
+            "`<!-- x`",
+            "```\n<!-- x\n```",
+            "A.\n\n    <!-- x",
+            "A.\n\n---\n\nB.",
+        ] {
+            for (op, args) in [
+                ("set", json!({"item": "R-1", "text": text})),
+                (
+                    "edit_doc",
+                    json!({"file": "a.md", "replace": "Intro.", "with": text}),
+                ),
+                (
+                    "edit_doc",
+                    json!({"file": "a.md", "add": text, "after": "R-1"}),
+                ),
+                (
+                    "create",
+                    json!({"type": "req", "after": "R-1", "title": "T", "text": text}),
+                ),
+            ] {
+                let (r, now) = run(op, args.clone());
+                assert!(r.is_ok(), "{args}: {:?}", r.err());
+                assert!(now.contains(&text.replace('\n', nl)), "{args}: {now}");
+            }
+        }
+        // A `---` above a heading and a rule: front matter from then on.
+        std::fs::write(&path, "Intro.\n\n# B\n\n---\n\nEnd.\n".replace('\n', nl)).unwrap();
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let args = json!({"file": "a.md", "replace": "Intro.", "with": "---\nx: 1"});
+        let e = (find("edit_doc").unwrap().run(&mut ws, args).err()).unwrap();
+        assert!(
+            e.message
+                .contains("would make the heading 'B' below it part of front matter"),
+            "{}",
+            e.message
+        );
+        // The last text of the document, and its last item's.
+        for (op, args) in [
+            ("set", json!({"item": "R-2", "text": "<!-- x"})),
+            ("edit_doc", json!({"file": "a.md", "add": "<!-- x"})),
+        ] {
+            let (r, now) = run(op, args.clone());
+            assert!(r.is_ok() && now.contains("<!-- x"), "{args}: {:?}", r.err());
+        }
+    }
 }

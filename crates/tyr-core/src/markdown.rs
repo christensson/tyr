@@ -132,17 +132,36 @@ pub fn ends_chapter(text: &str, level: usize) -> Option<(usize, String)> {
 }
 
 /// [`headings`], their text borrowed from `text` where it is one line.
-pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'_, str>)> {
+pub(crate) fn heading_lines(text: &str) -> Vec<HeadingLine<'_>> {
+    heads_and_hidden(text).0
+}
+
+/// A heading of [`heading_lines`]: its line, level and text.
+type HeadingLine<'a> = (usize, usize, std::borrow::Cow<'a, str>);
+
+/// Where a line is that is no text of the document: no heading stands there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hidden {
+    FrontMatter,
+    Comment,
+    Fence,
+}
+
+/// [`heading_lines`], and what each line is hidden in, if anything.
+pub(crate) fn heads_and_hidden(text: &str) -> (Vec<HeadingLine<'_>>, Vec<Option<Hidden>>) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
+    let mut hidden = vec![None; lines.len()];
     let mut in_fence: Option<(char, usize)> = None;
     // The first line of the paragraph of plain text open above, if any.
     let mut para: Option<usize> = None;
     let mut in_comment = false;
     // Front matter holds no heading (its closing `---` is no underline).
     let front = front_matter_lines(text);
+    hidden[..front].fill(Some(Hidden::FrontMatter));
     for (k, line) in lines.iter().enumerate().skip(front) {
         if let Some((c, n)) = in_fence {
+            hidden[k] = Some(Hidden::Fence);
             if let Some((c2, n2, rest)) = fence(line)
                 && c2 == c
                 && n2 >= n
@@ -157,11 +176,13 @@ pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'
         let t = line.trim_start();
         if in_comment || t.starts_with("<!--") && line.len() - t.len() <= 3 {
             in_comment = !line.contains("-->");
+            hidden[k] = Some(Hidden::Comment);
             para = None;
             continue;
         }
         if let Some((c, n, _)) = fence(line) {
             in_fence = Some((c, n));
+            hidden[k] = Some(Hidden::Fence);
             para = None;
             continue;
         }
@@ -188,7 +209,7 @@ pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'
             para = None;
         }
     }
-    out
+    (out, hidden)
 }
 
 /// A setext underline: `=` for level 1, two or more `-` for level 2, indented at most 3.
