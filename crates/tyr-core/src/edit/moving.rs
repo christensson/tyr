@@ -33,7 +33,7 @@ pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) 
         false => doc,
     };
     let span = removal_span(model, &doc, doc.item(id)?, DELETED)?;
-    let gap = if markdown && joins_prose(&doc.text, &span) {
+    let gap = if markdown && joins_prose(&doc.text, &span) && !leaves_list(&doc.text, &span) {
         doc.nl
     } else {
         ""
@@ -172,6 +172,24 @@ fn text_beside(doc: &Doc, raw: &RawItem) -> Option<usize> {
     }
     (doc.block_at(close.start).is_none() && foreign(close.end..doc.line_end(close.end)))
         .then_some(close.end)
+}
+
+/// Whether `span` is an entry of a list whose next entry can follow what is above it with no
+/// blank line, which would draw a tight list as a loose one.
+fn leaves_list(text: &str, span: &Range<usize>) -> bool {
+    // An entry with words: a `-` alone would underline a line of text.
+    let entry = |line: Option<&str>| {
+        let line = line.unwrap_or("").trim();
+        crate::markdown::entry_marker(line)
+            .is_some_and(|n| line.get(n..).is_some_and(|t| !t.is_empty()))
+    };
+    let bullet = |line: Option<&str>| line.is_some_and(|l| l.trim().starts_with(['-', '*', '+']));
+    let (above, below) = (
+        text[..span.start].lines().next_back(),
+        text[span.end..].lines().next(),
+    );
+    // A number other than 1 starts no list below a line of text.
+    entry(text[span.clone()].lines().next()) && entry(below) && (entry(above) || bullet(below))
 }
 
 /// Whether taking `span` (whole lines) out of `text` would put a line of prose right below

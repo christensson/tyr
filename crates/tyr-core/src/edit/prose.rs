@@ -257,6 +257,11 @@ fn squeeze_blank_lines(text: &str, from: usize, to: usize, nl: &str) -> String {
     }
     // Keep the edited text itself; only a run of whitespace that is all line ends counts.
     let run = &text[start..end];
+    // Taken out at the end of the file: the text above it ends it.
+    if from == to && end == text.len() && start > 0 && run.chars().all(blank) && run.contains('\n')
+    {
+        return format!("{}{nl}", &text[..start]);
+    }
     if !run.chars().all(blank) || run.matches('\n').count() <= 2 {
         return text.to_string();
     }

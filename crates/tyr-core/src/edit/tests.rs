@@ -1989,3 +1989,77 @@ fn code_that_starts_a_line_is_no_prefix() {
         assert!(now.find("`code`") < now.find("<tyr-link"), "{file}: {now}");
     }
 }
+
+/// <tyr-item id="386ea6fe-f2bc-4f4c-ac87-fccd1d6e230e" type="unittest">
+/// An item that is an entry of a list whose entries have no blank line between them leaves none
+/// there when it is deleted, be it the first, one in the middle or the last; a list with them
+/// keeps them, and prose above and below an item stays two paragraphs. Every other byte stays.
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_deleted_entry_leaves_its_list_tight() {
+    let own = |mark: &str| format!("{mark}<tyr-item id=\"{A}\" type=\"req\">b</tyr-item>\n");
+    for (before, after) in [
+        (
+            format!("# D\n\n- a\n{}- c\n", own("- ")),
+            "# D\n\n- a\n- c\n",
+        ),
+        (format!("# D\n\n{}- c\n", own("- ")), "# D\n\n- c\n"),
+        (format!("# D\n\n- a\n{}", own("- ")), "# D\n\n- a\n"),
+        (
+            format!("# D\n\n- a\n{}\nEnd.\n", own("- ")),
+            "# D\n\n- a\n\nEnd.\n",
+        ),
+        (format!("1. a\n{}3. c\n", own("2. ")), "1. a\n3. c\n"),
+        (format!("Words:\n{}- c\n", own("- ")), "Words:\n- c\n"),
+        (format!("- a\n\n{}\n- c\n", own("- ")), "- a\n\n- c\n"),
+        (format!("Above.\n{}Below.\n", own("")), "Above.\n\nBelow.\n"),
+        // Not an entry: the list's text and the line below stay apart.
+        (format!("- a\n{}Below.\n", own("")), "- a\n\nBelow.\n"),
+        // A number below words starts no list, and a lone `-` would make them a heading.
+        (format!("Words.\n{}3. c\n", own("2. ")), "Words.\n\n3. c\n"),
+        (format!("Words.\n{}-\n", own("- ")), "Words.\n\n-\n"),
+    ] {
+        for nl in ["\n", "\r\n"] {
+            let d = tempfile::tempdir().unwrap();
+            let m = model(d.path());
+            let p = d.path().join("a.md");
+            std::fs::write(&p, before.replace('\n', nl)).unwrap();
+            delete_item(&m, &p, A).unwrap_or_else(|e| panic!("{before}: {e}"));
+            let now = std::fs::read_to_string(&p).unwrap();
+            assert_eq!(now, after.replace('\n', nl), "{before}");
+        }
+    }
+}
+
+/// <tyr-item id="3d7bc378-1fb2-4b20-9b8f-af5b01a81e6e" type="unittest">
+/// Prose taken out at the end of a document leaves no blank line there, and what was added there
+/// is gone without a trace; taken out elsewhere, one blank line stays between its neighbours.
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn prose_taken_out_at_the_end_leaves_nothing() {
+    for nl in ["\n", "\r\n"] {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let p = d.path().join("a.md");
+        let replace = |old: &str, new: &str| ProseEdit::Replace {
+            old: old.into(),
+            new: new.into(),
+            line: None,
+        };
+        let now = || std::fs::read_to_string(&p).unwrap().replace(nl, "\n");
+        let doc = "# D\n\nA.\n\nB.\n";
+        std::fs::write(&p, doc.replace('\n', nl)).unwrap();
+        edit_prose(&m, &p, &ProseEdit::Append { text: "X".into() }).unwrap();
+        assert_eq!(now(), "# D\n\nA.\n\nB.\n\nX\n");
+        edit_prose(&m, &p, &replace("X", "")).unwrap();
+        assert_eq!(now(), doc);
+        edit_prose(&m, &p, &replace("A.", "")).unwrap();
+        assert_eq!(now(), "# D\n\nB.\n");
+        // A new text there keeps the file's end as it is.
+        std::fs::write(&p, "# D\n\nB.\n\n\n".replace('\n', nl)).unwrap();
+        edit_prose(&m, &p, &replace("B.", "C.")).unwrap();
+        assert_eq!(now(), "# D\n\nC.\n\n\n");
+    }
+}
