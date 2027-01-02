@@ -449,7 +449,10 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   as read, so the rescan after it reads nothing.
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
-  (table above). `ops/places` answers likewise with a document's places for an item
+  (table above). `?there=FILE` or `?new=FILE` in the address says what a form saw of the file
+  that a `move`, `create` or `edit_doc` goes into: refused, nothing written, when that one is
+  gone, or is there by then (`wire::Saw`; asked with the write lock held; no argument, since
+  for the command line and MCP the file is made when it is missing). `ops/places` answers likewise with a document's places for an item
   (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)),
   with `new` also where such an item starts in a source file,
   `ops/files` with the files a new item may go in, the likeliest first (`api::downstream::offered`),

@@ -31,7 +31,9 @@ use tyr_core::api::kept::Held;
 use tyr_core::api::ops::Output;
 use tyr_core::api::projects::{Entry as Listed, Opener};
 use tyr_core::api::shared::{Round, Shared};
-use tyr_core::api::wire::{Broken, CheckCounts, Event, LetGo, ServedProject, Source};
+use tyr_core::api::wire::{
+    Broken, CheckCounts, Event, LetGo, Saw, ServedProject, Source, THERE_BY_NOW,
+};
 use tyr_core::api::{Access, At, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
@@ -239,6 +241,29 @@ pub struct By<'a> {
     /// the project is served for writing. `None`: as the project is served.
     /// Asked when the write's turn has come.
     pub access: Option<AccessOf>,
+    /// What the form saw of the file a write goes into: refused when that is otherwise by then.
+    pub saw: Saw,
+}
+
+/// Why a write by a form that `saw` a file as it is no longer is refused, asked with the write
+/// lock held; `done` is what it does, in a word.
+fn as_seen(
+    ws: &Workspace,
+    saw: &Saw,
+    done: &'static str,
+) -> impl Fn() -> tyr_core::Result<()> + use<> {
+    // A path that is none of the project's the operation refuses itself.
+    let file = |f: &Option<String>| tyr_core::api::document::rel_file(ws, f.as_deref()?).ok();
+    let (there, new) = (file(&saw.there), file(&saw.new));
+    move || match (&there, &new) {
+        (Some((path, rel)), _) if !path.exists() => {
+            Err(tyr_core::err!(NotFound, "{rel} is gone: nothing {done}"))
+        }
+        (_, Some((path, rel))) if path.exists() => {
+            Err(tyr_core::err!(Conflict, "{rel}{THERE_BY_NOW}"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// What someone may do in a served project ([`By::access`]).
@@ -585,6 +610,7 @@ impl Hub {
             look: false,
             form: false,
             access: None,
+            saw: Saw::default(),
         };
         self.run_then(project, name, args, &by, |o| o.to_json())
             .await
@@ -624,7 +650,7 @@ impl Hub {
         }
         let hub = self.clone();
         let (source, actor, look) = (by.source, by.who.name.clone(), by.look);
-        let (access, form) = (by.access.clone(), by.form);
+        let (access, form, saw) = (by.access.clone(), by.form, by.saw.clone());
         let stoppable = op.stoppable(&args);
         let work = move |gate: Option<Gate>| {
             let _as = tyr_core::lock::trace_as(tag);
@@ -683,9 +709,12 @@ impl Hub {
                 });
             };
             // The lock may have been waited for: asked once more, with it held.
+            let moves = op.name == "move" || args.get("move").is_some();
+            let as_seen = as_seen(&ws, &saw, if moves { "moved" } else { "written" });
             let still = || {
                 hub.still_listed(&p)
                     .and_then(|()| hub.may_write(&p, source, op.name))
+                    .and_then(|()| as_seen())
             };
             let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting, &still);
             let rev = {

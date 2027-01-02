@@ -922,7 +922,15 @@ fn body() -> AnyView {
             });
             st().made.try_set(made);
         };
-        write_boxed("create", args(), done.into(), false, fix, Box::new(then));
+        let a = args();
+        // Beside an item, that one is looked for. A new one's file is as the form last read it.
+        let fresh = st()
+            .new
+            .with(|n| n.as_ref().is_some_and(|n| n.asks_file() && n.file.fresh));
+        let to = a["file"]
+            .as_str()
+            .map(|f| (f.to_string(), !fresh || crate::edit::is_there(f, false)));
+        write_boxed("create", a, to, done.into(), false, fix, Box::new(then));
     };
     // Escape and Cancel with something typed ask once more.
     let armed = RwSignal::new(false);

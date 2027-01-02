@@ -810,3 +810,49 @@ fn a_field_form_follows_its_item() {
     let clash = &clash[..clash.find("\n}\n").unwrap()];
     assert!(clash.contains("\"Keep mine\"") && clash.contains("\"Use theirs\""));
 }
+
+/// <tyr-item id="5d2b8f0e-93c4-4a17-8e6d-71c05ab3f2c8" type="unittest">
+/// The writes that make a file that is missing say with the write what the form saw of it: a
+/// move, a new item, and a chapter or a text. A refusal because it is gone, or is there by now,
+/// is kept for a path that was typed: the same write again then is for that; any other refusal
+/// says nothing of the file.
+/// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_says_what_was_seen_of_its_file() {
+    let file = || Some("reqs/a b.md".to_string());
+    let plus = |f: &str| f.replace(' ', "%20");
+    let (there, new) = (
+        Saw {
+            there: file(),
+            new: None,
+        },
+        Saw {
+            there: None,
+            new: file(),
+        },
+    );
+    assert_eq!(address("move", &there, &plus), "move?there=reqs/a%20b.md");
+    assert_eq!(address("create", &new, &plus), "create?new=reqs/a%20b.md");
+    assert_eq!(address("set", &Saw::default(), &plus), "set");
+    let e = |kind: &str, message: String| ApiError {
+        kind: kind.into(),
+        message,
+    };
+    let gone = e("not-found", "reqs/a b.md is gone: nothing moved".into());
+    let came = e("conflict", format!("reqs/a b.md{THERE_BY_NOW}"));
+    let other = e("not-found", "no item 'P-1'".into());
+    let said = |there| file().map(|f| (f, there));
+    assert_eq!(said_of_file(&there, &gone), said(false));
+    assert_eq!(said_of_file(&new, &came), said(true));
+    for saw in [&there, &new, &Saw::default()] {
+        assert_eq!(said_of_file(saw, &other), None);
+    }
+    for (code, op) in [
+        (include_str!("../moving.rs"), "\"move\", a"),
+        (include_str!("../itemize/form.rs"), "\"create\", a"),
+        (include_str!("../chapters/form.rs"), "\"edit_doc\", args"),
+    ] {
+        assert!(code.contains(&format!("write_boxed({op}, to, ")), "{op}");
+    }
+}

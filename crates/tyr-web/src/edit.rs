@@ -16,7 +16,7 @@ use crate::leave::Leave;
 use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, TypeOf, Wait, save, saved, store};
 use tyr_core::api::left::{Reported, left};
 use tyr_core::api::still_decided::StillDecided;
-use tyr_core::api::wire::ServedProject;
+use tyr_core::api::wire::{Saw, ServedProject, THERE_BY_NOW};
 use tyr_core::shell::Word;
 
 /// Whether the current project can be written.
@@ -373,7 +373,7 @@ pub fn write(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done.into(), true, false, Box::new(then));
+    write_boxed(name, args, None, done.into(), true, false, Box::new(then));
 }
 
 /// [`write`] from a form that shows itself why it was refused (`then` gets the error): no
@@ -384,7 +384,7 @@ pub fn write_in_form(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done.into(), false, false, Box::new(then));
+    write_boxed(name, args, None, done.into(), false, false, Box::new(then));
 }
 
 /// [`write`] of an editor's text. With `fill` ([`needs_fix`]) tyr then writes the words of the
@@ -397,15 +397,52 @@ pub fn write_text(
     fill: bool,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done.into(), true, fill, Box::new(then));
+    write_boxed(name, args, None, done.into(), true, fill, Box::new(then));
+}
+
+thread_local! {
+    /// What the server last said of a file that a write was to go into: its project, its path
+    /// and whether it is there.
+    static SAID: std::cell::RefCell<Option<(String, String, bool)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the file typed as `path` is there: as the server said when it refused a write for
+/// that, else as far as the form `knows`.
+pub fn is_there(path: &str, knows: bool) -> bool {
+    let p = store().project();
+    SAID.with_borrow(|s| {
+        (s.as_ref().filter(|(of, file, _)| *of == p && file == path)).map_or(knows, |s| s.2)
+    })
+}
+
+/// Operation `name` in the address of a write whose form `saw` its file so.
+fn address(name: &str, saw: &Saw, encoded: &dyn Fn(&str) -> String) -> String {
+    match (&saw.there, &saw.new) {
+        (Some(f), _) => format!("{name}?there={}", encoded(f)),
+        (_, Some(f)) => format!("{name}?new={}", encoded(f)),
+        _ => name.to_string(),
+    }
+}
+
+/// What a write refused with `e` says of the file it was to go into: whether that is there.
+fn said_of_file(saw: &Saw, e: &ApiError) -> Option<(String, bool)> {
+    match (&saw.there, &saw.new) {
+        (_, Some(f)) if e.message.ends_with(THERE_BY_NOW) => Some((f.clone(), true)),
+        (Some(f), _) if e.kind == "not-found" && e.message.contains(" is gone: nothing ") => {
+            Some((f.clone(), false))
+        }
+        _ => None,
+    }
 }
 
 /// [`write`]'s body, once: generic, each caller's `then` would copy the whole future
 /// into the wasm. `say_refused`: a notice tells why it was refused, not the form alone;
-/// `fill`: see [`write_text`].
+/// `fill`: see [`write_text`]; `to`: the file it makes when that is missing, and whether it was
+/// there when it was chosen: refused when that is otherwise by now.
 pub fn write_boxed(
     name: &'static str,
     args: Value,
+    to: Option<(String, bool)>,
     done: String,
     say_refused: bool,
     fill: bool,
@@ -423,7 +460,19 @@ pub fn write_boxed(
         false => Vec::new(),
     };
     let ids = s.writes_to(name, &args);
+    let saw = match to {
+        Some((f, true)) => Saw {
+            there: Some(f),
+            new: None,
+        },
+        f => Saw {
+            there: None,
+            new: f.map(|f| f.0),
+        },
+    };
+    let op = address(name, &saw, &|f| js_sys::encode_uri_component(f).into());
     spawn_local(async move {
+        let name: &str = &op;
         let r = api::op(&p, name, args).await.map(|(v, at)| {
             s.wrote_at(at, &ids);
             v
@@ -432,6 +481,9 @@ pub fn write_boxed(
         let mut v = match &r {
             Ok(v) => v.clone(),
             Err(e) => {
+                if let Some((file, there)) = said_of_file(&saw, e) {
+                    SAID.set(Some((p, file, there)));
+                }
                 if say_refused {
                     s.toast(e.message.clone(), true);
                 }

@@ -841,6 +841,7 @@ async fn a_project_that_comes_back_is_joined() {
         look: true,
         form: false,
         access: None,
+        saw: Default::default(),
     };
     let args = json!({"project": "x/v1", "full": true});
     let (read, _) = hub

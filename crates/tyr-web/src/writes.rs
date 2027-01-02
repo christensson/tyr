@@ -374,7 +374,7 @@ fn a_write_without_a_hash_is_found() {
     for code in [
         r#"write("ref", json!({"from": f, "remove": true, "line": 3}), "Removed", then)"#,
         r#"crate::edit::write("delete", json!({"items": ids}), "Deleted", then)"#,
-        r#"write_boxed("create", json!({"expected": h}), done, true, false, then)"#,
+        r#"write_boxed("create", json!({"expected": h}), None, done, true, false, then)"#,
         r#"write_in_form("link", json!({"to": to, "expected": hash()}), "Linked", then)"#,
         r#"api::read(&p, "set", args).await"#,
         r#"api::op_as::<Done>(&p, "something_new", args).await"#,

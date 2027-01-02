@@ -255,6 +255,7 @@ async fn no_entry_gives_more_than_the_server() {
         look: false,
         form: false,
         access: Some(Arc::new(|_| Access::ReadOnly)),
+        saw: Default::default(),
     };
     let args = json!({"item": ITEM, "title": "Refused"});
     let out = hub.run_then("demo/lib", "set", args, &by, |_| ()).await.0;

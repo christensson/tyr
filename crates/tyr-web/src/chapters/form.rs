@@ -3,6 +3,11 @@
 use super::*;
 use crate::leave::AGAIN;
 
+thread_local! {
+    /// The new path named is a file that is there, which the form says.
+    static THERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The links a move takes from its headings, in words, `done` or before it; many of them
 /// folded. After it each is a way to where it stands (`data-link`).
 pub(super) fn link_list(links: &[String], done: bool) -> String {
@@ -397,6 +402,7 @@ pub(super) fn go(ready: bool) {
     let of = Of::Chapter(state.draft.get_untracked());
     let mine = FORM.get();
     let done = m.kind.done().into();
+    let made_none = m.making.is_none();
     let then = move |r: Result<Value, crate::api::ApiError>| {
         state.busy.set(false);
         let ours = FORM.get() == mine;
@@ -426,7 +432,9 @@ pub(super) fn go(ready: bool) {
         // What changed while it was written.
         ask_files();
     };
-    crate::edit::write_boxed("edit_doc", args, done, false, fix, Box::new(then));
+    let to = args["to"].as_str().or(args["file"].as_str());
+    let to = to.map(|f| (f.to_string(), made_none || THERE.get()));
+    crate::edit::write_boxed("edit_doc", args, to, done, false, fix, Box::new(then));
 }
 
 /// The form, below the chapter's heading.
@@ -463,7 +471,9 @@ pub fn form() -> AnyView {
             crate::sort::plain(&mut list);
         }
         let new = m.making.as_deref().map(str::trim);
-        let there = new.is_some_and(|p| all.with(|a| a.iter().any(|f| f == p)));
+        let known = |p: &str| all.with(|a| a.iter().any(|f| f == p));
+        let there = new.is_some_and(|p| crate::edit::is_there(p, known(p)));
+        THERE.set(there);
         let args = args_of(&m);
         let looked = state.looked.get();
         let said = state.said.get();

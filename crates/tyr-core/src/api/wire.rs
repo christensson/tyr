@@ -21,6 +21,23 @@ pub struct OpAnswer {
     pub revision: u64,
 }
 
+/// What a form of the web UI saw of the file its write goes into, in the address of the request
+/// (`…/ops/move?there=reqs/a.md`) and so no argument of the operation: `move`, `create` and
+/// `edit_doc` make a file that is missing, which is right only where a new one was asked for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saw {
+    /// This file was there: refused once it is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub there: Option<String>,
+    /// This file is to be a new one: refused once it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<String>,
+}
+
+/// How the refusal of a write into a new file ends that is there by now: the form then
+/// knows it, and writes into it when asked again.
+pub const THERE_BY_NOW: &str = " is there by now: enter writes into it";
+
 /// What `POST /api/v1/projects/{project}/ops/places` takes: a read for the web UI alone, in
 /// no registry (over MCP and on the command line `create` and `move` take the place in
 /// words). It answers as an operation does, with the document's

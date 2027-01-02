@@ -35,7 +35,7 @@ use tyr_core::api::projects::Opener;
 use tyr_core::api::wire::{
     ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
     ImageSays, ImagesArgs, JudgedArgs, LetGo, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs,
-    ReviewedArgs, Source,
+    ReviewedArgs, Saw, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -567,6 +567,7 @@ async fn run_op(
     Extension(who): Extension<Principal>,
     Extension(Browser(form)): Extension<Browser>,
     UrlPath((project, name)): UrlPath<(String, String)>,
+    Query(saw): Query<Saw>,
     body: axum::body::Bytes,
 ) -> Response {
     let args = match body_of(&body) {
@@ -594,6 +595,7 @@ async fn run_op(
         look: false,
         form,
         access: Some(access),
+        saw,
     };
     let (out, revision) = app
         .hub

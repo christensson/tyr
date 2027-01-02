@@ -815,7 +815,12 @@ pub fn form(name: Signal<String>) -> AnyView {
         busy.set(true);
         let sent = many.then(crate::change::sending);
         let mine = FORM.get();
-        crate::edit::write_in_form("move", a, "Moved", move |r| {
+        // Next to an item, that one is looked for. A path typed is a new file's, until the server
+        // says that it is there: nothing in the form does.
+        let to = a["to"]
+            .as_str()
+            .map(|f| (f.to_string(), !is_new() || crate::edit::is_there(f, false)));
+        let then = move |r: Result<Value, crate::api::ApiError>| {
             busy.try_set(false);
             if let Some(turn) = sent {
                 crate::change::sent(turn);
@@ -844,7 +849,8 @@ pub fn form(name: Signal<String>) -> AnyView {
                 Err(e) if ours => st().1.set(e.message),
                 Err(e) => store().toast(e.message, true),
             }
-        });
+        };
+        crate::edit::write_boxed("move", a, to, "Moved".into(), false, false, Box::new(then));
     };
     match ASKED.take() {
         true => focus(FIRST),
@@ -1305,7 +1311,7 @@ mod tests {
         let waits = settle.find("e.id() != format!(\"l{l}\")").unwrap();
         assert!(waits < settle.find("keyboard::give(e)").unwrap());
         let code = include_str!("moving.rs");
-        let sent = &code[code.find("write_in_form(\"move\"").unwrap()..];
+        let sent = &code[code.find("let to = a[\"to\"]").unwrap()..];
         let other = sent.find("Ok(_) if !ours => {}").unwrap();
         assert!(other < sent.find("filter(|_| has_keyboard())").unwrap());
         assert!(sent.contains("Err(e) if ours => st().1.set(e.message)"));

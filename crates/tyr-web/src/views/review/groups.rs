@@ -331,7 +331,7 @@ impl Card {
                 }
             }
         };
-        crate::edit::write_boxed("review", args, done, false, false, Box::new(then));
+        crate::edit::write_boxed("review", args, None, done, false, false, Box::new(then));
     }
 
     fn answer(self, a: GroupAnswer, id: &str) {

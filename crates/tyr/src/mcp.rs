@@ -567,6 +567,7 @@ impl TyrServer {
             look: true,
             form: false,
             access: None,
+            saw: Default::default(),
         };
         let working = under_way.clone();
         let (out, _) = hub

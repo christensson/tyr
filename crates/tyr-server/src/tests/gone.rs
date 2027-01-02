@@ -108,6 +108,7 @@ async fn a_folder_that_goes_is_not_the_project_above() {
             look: true,
             form: false,
             access: None,
+            saw: Default::default(),
         };
         for item in [A, B] {
             let args = json!({"item": item, "title": "Written"});

@@ -6,6 +6,7 @@ use std::path::Path;
 use tyr_core::api::shared::Round;
 use tyr_core::api::wire::Event;
 
+mod anew;
 mod entries;
 mod family;
 mod forms;
@@ -1037,6 +1038,7 @@ async fn an_item_is_split_over_http() {
         look: false,
         form: true,
         access: Some(Arc::new(|_| Access::ReadOnly)),
+        saw: Default::default(),
     };
     let (out, _) = (hub.run_then("_", "split", form.args(), &by, |o| o.to_json())).await;
     refused(out.unwrap_err(), tyr_core::ErrorKind::ReadOnly);
@@ -1466,6 +1468,7 @@ async fn a_model_that_cannot_be_read_is_told() {
         look: true,
         form: false,
         access: None,
+        saw: Default::default(),
     };
     let args = || serde_json::json!({});
     let (out, _) = hub.run_then(&home, "check", args(), &by, |_| ()).await;
@@ -1636,6 +1639,7 @@ async fn access_comes_from_the_authenticator() {
         look: false,
         form: true,
         access: Some(Arc::new(|_| Access::ReadOnly)),
+        saw: Default::default(),
     };
     let set = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
     let (out, _) = hub
@@ -1693,6 +1697,7 @@ async fn access_comes_from_the_authenticator() {
             Extension(who),
             Extension(Browser(true)),
             UrlPath(("_".into(), "set".into())),
+            Query(Saw::default()),
             r#"{"item":"SW-BRK-1","title":"Brake fast"}"#.into(),
         )
         .await;
@@ -3729,6 +3734,7 @@ async fn a_read_that_looks_first_sees_a_named_file() {
         look,
         form: false,
         access: None,
+        saw: Default::default(),
     };
     // Not looked at: the snapshot as published.
     let (out, _) = hub
@@ -3925,6 +3931,7 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
             look: true,
             form: false,
             access: None,
+            saw: Default::default(),
         };
         let args = serde_json::json!({ "item": "SW-BRK-1" });
         let (out, _) = hub.run_then(&id, "show", args, &by, |o| o.to_json()).await;
