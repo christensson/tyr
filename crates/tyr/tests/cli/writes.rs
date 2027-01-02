@@ -1530,6 +1530,60 @@ fn expected_is_compared_or_refused() {
     }
 }
 
+/// <tyr-item id="1f48f421-2a2a-4555-8bb7-d62b033948db" type="integrationtest">
+/// `doc --outline --format json` gives the hash of each heading's chapter, which `doc --move`
+/// takes as `--expected`: the chapter goes where it is told while it is as it was read, also when
+/// the text beside it changed, and the move is refused as a conflict, with nothing written, once
+/// an item in it is another. `--expected` with `--add` is refused.
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_chapters_move_compares_its_hash() {
+    for nl in ["\n", "\r\n"] {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        write_file(
+            p,
+            "tyr-model.yaml",
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req}\n",
+        );
+        let item = format!(
+            "<tyr-item id=\"{}\" type=\"req\">\n\n### Own title\n\nText.\n\n</tyr-item>\n\n",
+            used_id('a', 1)
+        );
+        let doc = format!("# A\n\n## One\n\n{item}### Sub\n\nMore.\n\n## Two\n\nLast.\n");
+        let write = |t: &str| write_file(p, "a.md", &t.replace('\n', nl));
+        write(&doc);
+        let r = tyr(p, &["doc", "a.md", "--outline", "--format", "json"]);
+        let all = r.json()["headings"].as_array().unwrap().clone();
+        let names: Vec<_> = all.iter().map(|h| h["text"].as_str().unwrap()).collect();
+        assert_eq!(names, ["A", "One", "Sub", "Two"]);
+        let hash = all[1]["hash"].as_str().unwrap();
+        let moving = |hash| {
+            let args = ["doc", "a.md", "--move", "One", "--after", "Two"];
+            tyr(p, &[&args[..], &["--expected", hash]].concat())
+        };
+        write(&doc.replace("Text.", "Other."));
+        let before = files_under(p);
+        let r = moving(hash);
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(
+            r.stderr
+                .contains("the chapter 'One' changed since it was read"),
+            "{}",
+            r.stderr
+        );
+        assert!(before == files_under(p));
+        write(&doc.replace("Last.", "The last."));
+        let r = moving(hash);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let now = std::fs::read_to_string(p.join("a.md")).unwrap();
+        assert!(now.find("## Two") < now.find("## One"), "{now}");
+        let r = tyr(p, &["doc", "a.md", "--add", "X", "--expected", hash]);
+        assert_eq!(r.code, 2, "{}", r.stdout);
+    }
+}
+
 /// <tyr-item id="d3b0a6f4-1d55-4f43-9a40-6b3a8f2c5e21" type="integrationtest">
 /// `show` gives an item's hash; `set`, `link` and `obsolete` with `--expected` and a hash the
 /// item no longer has fail with a conflict and change no file, and with the current hash

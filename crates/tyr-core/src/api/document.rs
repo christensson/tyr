@@ -584,7 +584,8 @@ pub struct DocResult {
     /// In a part of a document: how many lines the file has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<usize>,
-    /// In the first part of a document too long for one answer: its headings.
+    /// In the first part of a document too long for one answer, and in `tyr doc FILE --outline
+    /// --format json`: its headings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headings: Vec<DocHeading>,
     /// How many lower headings `headings` leaves out.
@@ -608,6 +609,10 @@ pub struct DocHeading {
     pub line: usize,
     pub level: usize,
     pub text: String,
+    /// In `tyr doc FILE --outline --format json`: a hash of its chapter, for the `expected` of
+    /// its move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
 }
 
 /// Prose (`text`) or an item (`item`), with the line it starts on.
@@ -813,6 +818,24 @@ fn in_an_external(
             ),
         ),
     }
+}
+
+/// The headings of the Markdown document `file` (project-relative), each with its chapter's hash.
+pub fn hashed_headings(ws: &crate::api::Workspace, file: &str) -> Result<Vec<DocHeading>> {
+    let model = &ws.project().model;
+    let path = model.root.join(file);
+    if !(model.file_type_for(&path)).is_some_and(|ft| ft.is_markdown()) {
+        return Ok(Vec::new());
+    }
+    Ok(crate::edit::chapter_hashes(model, &path)?
+        .into_iter()
+        .map(|(line, level, text, hash)| DocHeading {
+            line,
+            level,
+            text,
+            hash: Some(hash),
+        })
+        .collect())
 }
 
 pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> {

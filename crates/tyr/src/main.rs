@@ -2094,7 +2094,7 @@ fn run_project(
             from_line,
             ..
         }) if outline || item_text || from_line.is_some() => {
-            let r = api::document::run_doc(
+            let mut r = api::document::run_doc(
                 ws,
                 &api::document::DocArgs {
                     file: Some(file),
@@ -2103,6 +2103,10 @@ fn run_project(
                     ..Default::default()
                 },
             )?;
+            if let (true, Format::Json, Some(file)) = (outline, f, &r.file) {
+                r.headings = api::document::hashed_headings(ws, file)?;
+                r.headings_left_out = 0;
+            }
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Doc(DocCli {

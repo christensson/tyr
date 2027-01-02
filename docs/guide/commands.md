@@ -243,6 +243,9 @@ without headings and prose (a last line names `--outline`).
 - `--from FILE` applies a JSON list of such edits, all or nothing. A file they name that is
   there but cannot be read as text (not UTF-8, a folder, no right to read it) is refused
   before anything is written.
+- `--expected HASH` refuses the edit when what it changes is another since you read it: with
+  `--replace` the `hash` of its part in `tyr doc FILE --outline --format json`, with `--move`
+  that of the heading in `headings` there, which covers its whole chapter;
 
 ### `tyr check`
 

@@ -101,6 +101,28 @@ fn chapter_hash(text: &str) -> String {
     crate::scan::text_hash(text.replace("\r\n", "\n").trim())
 }
 
+/// The headings of the Markdown document at `path` that a move can name: line, level, text and
+/// the hash of its chapter as it is ([`ChapterPlan::hash`]).
+pub(crate) fn chapter_hashes(
+    model: &Model,
+    path: &Path,
+) -> Result<Vec<(usize, usize, String, String)>> {
+    let doc = Doc::load(model, path)?;
+    let heads = heads(&doc);
+    Ok((heads.iter().enumerate())
+        .filter(|(_, h)| h.item.is_none())
+        .map(|(k, h)| {
+            let span = chapter_span(&doc, &heads, k).0;
+            (
+                h.line,
+                h.level,
+                h.text.clone(),
+                chapter_hash(&doc.text[span]),
+            )
+        })
+        .collect())
+}
+
 /// The blank lines that end `text`, after the line break of its last line.
 fn end_blank(text: &str) -> &str {
     let rest = &text[text.trim_end().len()..];

@@ -1074,6 +1074,7 @@ pub struct ShowCli {
 
 #[derive(Args, Debug)]
 #[command(group(clap::ArgGroup::new("placed").args(["add", "move_section"])))]
+#[command(group(clap::ArgGroup::new("hashed").args(["replace", "move_section"])))]
 pub struct DocCli {
     /// A directory, pattern or file (relative to the current directory; globs
     /// allowed).
@@ -1162,8 +1163,9 @@ pub struct DocCli {
     pub from: Option<String>,
     /// With --replace: the hash of the prose it replaces as last read (each part's `hash` in
     /// `tyr doc FILE --outline --format json`); the edit is refused if that prose changed
-    /// since.
-    #[arg(long, value_name = "HASH", requires = "replace")]
+    /// since. With --move: the `hash` of the heading in `headings` there, of its whole
+    /// chapter.
+    #[arg(long, value_name = "HASH", requires = "hashed")]
     pub expected: Option<String>,
     /// With --replace: replace the first place the text stands on or after line N, when it
     /// stands in several. With --move, --before, --after or --under: the first such heading on

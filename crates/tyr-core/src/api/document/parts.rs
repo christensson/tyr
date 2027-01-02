@@ -436,6 +436,7 @@ fn headings(parts: &[DocPart], max: usize) -> (Vec<DocHeading>, usize) {
                     true => format!("{}…", &text[..byte_of(&text, 119)]),
                     false => text,
                 },
+                hash: None,
             }),
         );
     }
