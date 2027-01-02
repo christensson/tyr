@@ -680,14 +680,25 @@ pub fn said<T: Arguments>(e: &serde_json::Error, v: &Value) -> String {
         return e;
     };
     // "expected one of `a`, `b`", "expected `a`" or "there are no fields".
-    // `force` of `init` is in no schema and not offered: it is not given from here
-    // ([`Operation::not_from_here`]).
+    // One that the schema of none of the objects has is not offered: `force` of `init`, which
+    // is not given from here ([`Operation::not_from_here`]), and what only the UIs give.
     let schema = schema::<T>();
     let known: Vec<&str> = (rest.split('`').skip(1).step_by(2))
-        .filter(|&k| k != "force" || schema["properties"]["force"].is_object())
+        .filter(|k| has_property(&schema, k))
         .collect();
     let at = rest.rfind(" at line ").map_or("", |k| &rest[k..]);
     unknown_argument(name, at, &known)
+}
+
+/// Whether an object of `schema`, or of its definitions, has the property `name`.
+fn has_property(schema: &Value, name: &str) -> bool {
+    match schema {
+        Value::Object(o) => o
+            .iter()
+            .any(|(k, v)| k == "properties" && v.get(name).is_some() || has_property(v, name)),
+        Value::Array(a) => a.iter().any(|v| has_property(v, name)),
+        _ => false,
+    }
 }
 
 /// The forms a value may take where `schema` is, each without a choice of its own.

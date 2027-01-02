@@ -667,11 +667,29 @@ fn unknown_arguments_are_refused() {
             json!({"x": 1}),
             "unknown argument 'x'; there are none",
         ),
+        (
+            "link",
+            json!({"from": "SW-BRK-1", "zz": 1}),
+            "unknown argument 'zz'; there are from,",
+        ),
     ] {
         let out = find(op).unwrap().run(&mut ws, args);
         let e = out.err().expect(op);
         assert_eq!(e.kind, ErrorKind::InvalidInput);
-        assert!(e.to_string().contains(says), "{op}: {e}");
+        let e = e.to_string();
+        assert!(e.contains(says), "{op}: {e}");
+        // Only those its schema has: what the UIs alone give helps nobody else.
+        let schema = (find(op).unwrap().args_schema)().to_string();
+        for known in e
+            .split_once("there are ")
+            .map_or("", |(_, k)| k)
+            .split(", ")
+        {
+            let known = known.trim_end_matches('.');
+            let there =
+                known == "none" || known.is_empty() || schema.contains(&format!("\"{known}\""));
+            assert!(there, "{op}: {known}: {e}");
+        }
     }
     assert_eq!(contents(d.path()), before);
 }
@@ -2120,6 +2138,49 @@ fn a_write_reads_a_file_rewritten_after_its_parse() {
     );
     let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
     assert_eq!(shown(&mut ws), shown(fresh));
+}
+
+/// <tyr-item id="aa46005b-77b1-4fab-9ac1-8ee336503665" type="unittest">
+/// A document that is not there is said to be in an external project only where that project has
+/// it, given from its root: not a file beside the projects that such a path leads to.
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_document_of_an_external_is_one_of_its_files() {
+    let d = tempfile::tempdir().unwrap();
+    let write = |file: &[&str], text: &str| {
+        let p = file.iter().fold(d.path().to_path_buf(), |p, f| p.join(f));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    let model = "id: NAME\nitems: [{name: req}]\n";
+    write(
+        &["sub", "own", "tyr-model.yaml"],
+        &format!(
+            "externals: [{{id: demo/lib, path: ../../lib}}]\n{}",
+            model.replace("NAME", "demo/own")
+        ),
+    );
+    write(
+        &["lib", "tyr-model.yaml"],
+        &model.replace("NAME", "demo/lib"),
+    );
+    write(&["lib", "docs", "in.md"], "# In\n");
+    write(&["beside.md"], "# Beside\n");
+    let mut ws = Workspace::open(&d.path().join("sub").join("own"), Access::ReadOnly).unwrap();
+    for (file, has) in [
+        ("docs/in.md", true),
+        ("../beside.md", false),
+        ("no.md", false),
+    ] {
+        let e = find("doc")
+            .unwrap()
+            .run(&mut ws, json!({"file": file}))
+            .err()
+            .unwrap();
+        let said = e.message.contains("an external project has it");
+        assert_eq!(said, has, "{file}: {}", e.message);
+    }
 }
 
 /// <tyr-item id="0b245bbf-3ea5-4059-92b1-4df5bd59ec17" type="unittest">

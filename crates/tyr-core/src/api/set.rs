@@ -484,11 +484,16 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
                 "field '{name}' is given twice; say it once (a multiple field takes {name}=a,b)"
             );
         }
-        if crate::model::DOC_FIELDS.contains(&name.as_str()) || name == "id" || name == "type" {
-            bail!(
-                InvalidInput,
-                "'{name}' is a document's own (its file); `tyr move` renames a file"
-            );
+        let from = match name.as_str() {
+            "id" => Some("its `<tyr-doc>` tag gives it, else its path is its id"),
+            "type" => Some("it is always `tyr-doc`"),
+            n if crate::model::DOC_FIELDS.contains(&n) => {
+                Some("it comes from its file, which tyr does not rename")
+            }
+            _ => None,
+        };
+        if let Some(from) = from {
+            bail!(InvalidInput, "'{name}' of a document is not set: {from}");
         }
         if name == "tyr-layout" {
             bail!(

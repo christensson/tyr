@@ -515,7 +515,7 @@ fn unknown_arguments_are_refused() {
         (
             "tyr_move",
             json!({"items": ["SW-BRK-1"], "file": "requirements/software/b.md"}),
-            "There are item, items, ",
+            "There are items, query, ",
         ),
         (
             "tyr_list",

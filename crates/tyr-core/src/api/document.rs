@@ -788,9 +788,12 @@ fn in_an_external(
             let root = crate::edit::normalize(&model.root);
             let there = match path.strip_prefix(&root) {
                 Ok(rel) => root.join(rel),
-                Err(_) => root.join(file),
+                // Given from the root of that project, and in it.
+                Err(_) => crate::edit::normalize(&root.join(file)),
             };
-            let is_its = model.file_type_for(&there).is_some() && crate::store::exists(&there);
+            let is_its = there.starts_with(&root)
+                && model.file_type_for(&there).is_some()
+                && crate::store::exists(&there);
             let there = is_its.then(|| model.rel_path(&there))?;
             Some(crate::hint!(
                 "`{} doc {}`",

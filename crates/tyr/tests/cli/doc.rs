@@ -887,7 +887,15 @@ fn documents_with_fields() {
             vec!["set", sys, "owner="],
             "is required and cannot be removed",
         ),
-        (vec!["set", sys, "dir=x"], "is a document's own"),
+        (
+            vec!["set", sys, "dir=x"],
+            "'dir' of a document is not set: it comes from its file, which tyr does not rename",
+        ),
+        (
+            vec!["set", sys, "id=x"],
+            "its `<tyr-doc>` tag gives it, else its path is its id",
+        ),
+        (vec!["set", sys, "type=x"], "it is always `tyr-doc`"),
         (
             vec!["set", sys, "--title", "T"],
             "a document's title and text",
