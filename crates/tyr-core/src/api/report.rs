@@ -48,7 +48,6 @@ mod why;
 use change::{change, only_reviewed};
 use columns::Columns;
 pub use decided::{DecidedChanged, DecidedNow, DecidedThen};
-pub use same_finding::without_places;
 use weakened::{exceptions_changed, weakened};
 use why::LinkId;
 pub use why::{ReviewAfter, ReviewDone, ReviewKept};

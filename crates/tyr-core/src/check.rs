@@ -1347,8 +1347,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             let m = w.member(r.project).expect("loaded");
             let it = &m.project.items[r.item];
             let pid = w.ids[r.project].unwrap_or_default();
-            let key =
-                crate::graph::item_key(m.project, it).unwrap_or_else(|| it.short_id().to_string());
+            // A key two items there share would name either.
+            let key = crate::graph::unique_name(m.project, m.graph, it);
             out.push(Diagnostic {
                 item: Some(format!("{pid}:{key}")),
                 file: format!("[{pid}] {}", it.file),

@@ -35,7 +35,7 @@ change needs, common pitfalls.
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events` (`events/tables.rs` its tables of counts), `report.rs` `tyr report`
   (`report/columns.rs` the fields of `--field` beside gaps and results,
-  `report/weakened.rs` what a change of the model makes weaker, `report/same_finding.rs` which finding of two versions is the same: items by id, never by key, `report/why.rs` why a link was reviewed again: which of its ends changed, and the reviews that stand though their item did, `report/decided.rs` what became of the items decided at the base), `find.rs` the items a
+  `report/weakened.rs` what a change of the model makes weaker, `report/same_finding.rs` which finding of two versions is the same: items by id, never by key, and with what it stands at, since few messages tell two faults at one item apart: a new code whose message does not needs a row in its test `another_fault_of_the_same_words_is_new`, `report/why.rs` why a link was reviewed again: which of its ends changed, and the reviews that stand though their item did, `report/decided.rs` what became of the items decided at the base), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
   long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a
@@ -162,7 +162,7 @@ change needs, common pitfalls.
 - More of weight: `api/chosen.rs` (the items one call changes together, ADR 0052), `api/set/many.rs`
   (`set` of many items), `api/set/names.rs` (what names an item by a key that changes),
   `edit/places/source.rs` (the places of a source file), `scan/unscanned.rs` (tags in files the
-  scan does not read, ADR 0036), `scan/in_string.rs` (an item that a string hides), `scan/unread.rs` (where an item is not read that may be a selection,
+  scan does not read, ADR 0036), `scan/in_string.rs` (an item that a string hides), `scan/near.rs` (what stands where a tag's problem is, for the comparison), `scan/unread.rs` (where an item is not read that may be a selection,
   ADR 0047; `Selections::unknown` says what is not known by it).
 
 ## Pitfalls

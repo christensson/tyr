@@ -851,7 +851,8 @@ named in a note:
   exception excuses now is counted among the gaps as `excepted now`. A finding still there in other
   words (one of two forbidden words was taken off the list) stands under both introduced and closed;
   one whose items only got other keys is unchanged, and so is a missing link whatever else the
-  finding says;
+  finding says. A fault repaired at one link, field or tag and made at another stands under both
+  too, though the two findings read the same;
 - the reviews done, each with why, by what differs between the two versions: `SW-4 changed (text),
   T-1 did not`, `both changed: SW-4 (text), T-1 (text)`, `the link is new`. A test that changed
   beside its requirement may have changed after the review too. The first lines count them, as in

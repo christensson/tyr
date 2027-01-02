@@ -1052,17 +1052,6 @@ pub(super) mod tests {
     /// </tyr-item>
     #[test]
     fn findings_match_without_places() {
-        let wp = super::super::without_places;
-        assert_eq!(wp("a.md:12:3 and b.md:4"), "FILE:LINE and FILE:LINE");
-        assert_eq!(wp("on line 7, lines 3-9"), "on line N, line N");
-        assert_eq!(
-            wp("(../t.cpp#L4) and (b.md#L4-L9)"),
-            "(../t.cpp#LN) and (b.md#LN)"
-        );
-        assert_eq!(
-            wp("reviewed=\"v2:sha256:32a23fb8\""),
-            "reviewed=\"v2:sha256:32a23fb8\""
-        );
         if crate::vcs::command_outside_repository("git")
             .arg("--version")
             .output()

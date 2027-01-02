@@ -1,6 +1,8 @@
 //! Which finding of one version is the same as one of another, for `tyr report --base`: by its
-//! code, its item (by id) or file, and its message without places, where an item is named by its
-//! id, since its key may have changed, or be another item's now.
+//! code, its item (by id) or file, what it stands at, and its message without places. An item is
+//! told by its id, since its key may have changed, or be another item's now. What the finding
+//! stands at, such as a link or a field, is always part of it: few messages say all of it, and a
+//! new fault beside a repaired one would read as unchanged. In doubt two findings are two.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -8,15 +10,41 @@ use std::rc::Rc;
 
 use crate::api::Workspace;
 use crate::diagnostic::{Code, Diagnostic};
-use crate::graph::{Graph, unique_name};
-use crate::scan::{Item, Link};
+use crate::graph::{ItemRef, World, unique_name};
+use crate::refs::{Target, target};
+use crate::scan::{Link, RawFieldValue, Ref, RefQuery};
 
-/// A finding's identity across two versions: its code, its item or file, and its message.
+/// A finding's identity across two versions: its code, its item or file, and what is said of what
+/// it stands at.
 pub(super) type Key = (String, String, String);
+
+/// An item's project, file, line and column.
+type Spot<'a> = (usize, &'a str, usize, usize);
+
+/// What a finding may stand at, by its line and column.
+#[derive(Clone, Copy)]
+enum At<'a> {
+    Link(&'a Link),
+    Field(&'a RawFieldValue),
+    Ref(&'a Ref),
+    Query(&'a RefQuery),
+    /// A list or table, by its place in the project's.
+    List(usize),
+}
+
+/// What stands where in this project, made when a finding asks.
+struct Places<'a> {
+    at: HashMap<(&'a str, usize, usize), At<'a>>,
+    /// The items of each file, in the order they start.
+    items: HashMap<&'a str, Vec<usize>>,
+    /// The references and queries of each list.
+    of_list: HashMap<usize, Vec<At<'a>>>,
+}
 
 /// A version whose findings are compared, with what its names mean.
 pub(super) struct Version<'a> {
     ws: &'a Workspace,
+    world: World<'a>,
     /// The id behind each name that means another item, or none, in the other version, while its
     /// item is called otherwise there.
     means: HashMap<String, String>,
@@ -25,8 +53,13 @@ pub(super) struct Version<'a> {
     /// The ids that several items of one project have in either version, as `PROJECT:ID`: an item
     /// with one is told by its name too.
     shared: Rc<HashSet<String>>,
-    /// The links of this project by file, line and column, made when a finding asks.
-    links: OnceCell<HashMap<(&'a str, usize, usize), &'a Link>>,
+    /// The end of the path of each file that a message may name, as [`without_places`] finds it.
+    files: HashSet<&'a str>,
+    places: OnceCell<Places<'a>>,
+    /// The items of the other projects by project, file, line and column.
+    external: OnceCell<HashMap<Spot<'a>, usize>>,
+    /// Of the items that share an id, which of them each is, in the order of its project.
+    nth: OnceCell<HashMap<ItemRef, usize>>,
 }
 
 /// The ids that several items of one project have, as `PROJECT:ID` (`:ID` of this project).
@@ -58,25 +91,48 @@ pub(super) fn versions<'a>(a: &'a Workspace, b: &'a Workspace) -> [Version<'a>; 
         (names.iter()).map(|(id, n)| (n.as_str(), *id)).collect()
     }
     let shared = Rc::new(shared_ids(a).into_iter().chain(shared_ids(b)).collect());
-    let version = |ws, here: &HashMap<&str, String>, there: &HashMap<&str, String>| {
-        let other = by_name(there);
-        let means: HashMap<String, String> = (here.iter())
-            .filter(|(id, name)| {
-                there.get(*id).is_some_and(|n| n != *name)
-                    || other.get(name.as_str()).is_some_and(|of| of != *id)
-            })
-            .map(|(id, name)| (name.clone(), id.to_string()))
-            .collect();
-        let lengths = (means.keys()).map(|n| std::cmp::Reverse(n.len())).collect();
-        Version {
-            ws,
-            means,
-            lengths,
-            shared: Rc::clone(&shared),
-            links: OnceCell::new(),
-        }
-    };
+    let version =
+        |ws: &'a Workspace, here: &HashMap<&str, String>, there: &HashMap<&str, String>| {
+            let other = by_name(there);
+            let means: HashMap<String, String> = (here.iter())
+                .filter(|(id, name)| {
+                    there.get(*id).is_some_and(|n| n != *name)
+                        || other.get(name.as_str()).is_some_and(|of| of != *id)
+                })
+                .map(|(id, name)| (name.clone(), id.to_string()))
+                .collect();
+            let lengths = (means.keys()).map(|n| std::cmp::Reverse(n.len())).collect();
+            let world = ws.snapshot().world();
+            let model = &ws.project().model;
+            let model_file = (model.model_path.file_name()).and_then(|n| n.to_str());
+            let files = (world.members.iter().flatten())
+                .flat_map(|m| {
+                    let p: &'a crate::scan::Project = m.project;
+                    (p.known_files.iter().map(String::as_str)).chain(p.documents())
+                })
+                .filter_map(path_end)
+                .chain(model_file)
+                .collect();
+            Version {
+                ws,
+                world,
+                means,
+                lengths,
+                shared: Rc::clone(&shared),
+                files,
+                places: OnceCell::new(),
+                external: OnceCell::new(),
+                nth: OnceCell::new(),
+            }
+        };
     [version(a, &in_a, &in_b), version(b, &in_b, &in_a)]
+}
+
+/// What of a path stands before the `:LINE` of a place in a message: [`without_places`] stops at a space.
+fn path_end(path: &str) -> Option<&str> {
+    path.rsplit(|c: char| c.is_whitespace() || "'`()[]".contains(c))
+        .next()
+        .filter(|end| !end.is_empty())
 }
 
 impl<'a> Version<'a> {
@@ -89,92 +145,349 @@ impl<'a> Version<'a> {
         )
     }
 
-    /// The finding's item by its id, else its name as given (an item without an id, or one
-    /// that shares it, and then with the id), else its file.
+    fn places(&self) -> &Places<'a> {
+        self.places.get_or_init(|| {
+            let p: &'a crate::scan::Project = self.ws.project();
+            let mut out = Places {
+                at: HashMap::new(),
+                items: HashMap::new(),
+                of_list: HashMap::new(),
+            };
+            for (i, it) in p.items.iter().enumerate() {
+                let file = it.file.as_str();
+                out.items.entry(file).or_default().push(i);
+                let links = it
+                    .links
+                    .iter()
+                    .map(|l| ((file, l.line, l.col), At::Link(l)));
+                let fields = (it.raw_fields.iter().filter(|f| f.node))
+                    .map(|f| ((file, f.line, f.col), At::Field(f)));
+                out.at.extend(links.chain(fields));
+            }
+            for of in out.items.values_mut() {
+                of.sort_by_key(|&i| (p.items[i].line, p.items[i].col));
+            }
+            for (n, l) in p.lists.iter().enumerate() {
+                out.at.insert((&l.file, l.line, l.col), At::List(n));
+            }
+            for r in &p.refs {
+                out.at.insert((&r.file, r.line, r.col), At::Ref(r));
+                if let Some(l) = r.list {
+                    out.of_list.entry(l).or_default().push(At::Ref(r));
+                }
+            }
+            for q in &p.queries {
+                out.at.insert((&q.file, q.line, q.col), At::Query(q));
+                out.of_list.entry(q.list).or_default().push(At::Query(q));
+            }
+            out
+        })
+    }
+
+    /// The item of this project in which `d` stands.
+    fn holder(&self, d: &Diagnostic) -> Option<usize> {
+        let of = self.places().items.get(d.file.as_str())?;
+        let items = &self.ws.project().items;
+        let n = of.partition_point(|&i| {
+            #[cfg(test)]
+            crate::growth::step();
+            (items[i].line, items[i].col) <= (d.line, d.col)
+        });
+        let i = of[n.checked_sub(1)?];
+        (d.line <= items[i].end_line).then_some(i)
+    }
+
+    /// The item of another project that `d` is about: its file is given as `[PROJECT] FILE`.
+    fn elsewhere(&self, d: &Diagnostic) -> Option<ItemRef> {
+        let (pid, file) = d.file.strip_prefix('[')?.split_once("] ")?;
+        let project = self.world.index_of(pid)?;
+        let external = self.external.get_or_init(|| {
+            let mut out = HashMap::new();
+            for (k, m) in self.world.members.iter().enumerate().skip(1) {
+                let Some(m) = m else { continue };
+                let p: &'a crate::scan::Project = m.project;
+                for (i, it) in p.items.iter().enumerate() {
+                    out.insert((k, it.file.as_str(), it.line, it.col), i);
+                }
+            }
+            out
+        });
+        let item = *external.get(&(project, file, d.line, d.col))?;
+        Some(ItemRef { project, item })
+    }
+
+    /// The finding's item, by where it stands, else by its name; else its file.
     fn subject(&self, d: &Diagnostic) -> String {
+        if let Some(i) = self.holder(d) {
+            return self.identity(ItemRef::local(i));
+        }
+        if let Some(r) = self.elsewhere(d) {
+            return self.identity(r);
+        }
         match &d.item {
             Some(name) => self.item(name),
             None => format!("file {}", d.file),
         }
     }
 
-    /// The item that `name` or `PROJECT:NAME` is in this version: `PROJECT:ID`, with its name
-    /// where several have the id; `name` where it finds none.
-    fn item(&self, name: &str) -> String {
-        let found = |pid: &str, items: &[Item], graph: &Graph, n: &str| {
-            let id = &items[graph.first_with_id(items, n)?].id;
-            let of = format!("{pid}:{id}");
-            Some(match id.is_empty() || self.shared.contains(&of) {
-                true => format!("{of} {name}"),
-                false => of,
-            })
+    /// The item `r` as `PROJECT:ID`. One that shares its id is told by its name too and which of
+    /// them it is; one without an id by all that is written of it.
+    fn identity(&self, r: ItemRef) -> String {
+        let (Some(m), it) = (self.world.member(r.project), self.world.item(r)) else {
+            return String::new();
         };
-        let own = || found("", &self.ws.project().items, self.ws.graph(), name);
+        let pid = match r.is_local() {
+            true => "",
+            false => self.world.ids[r.project].unwrap_or_default(),
+        };
+        let of = format!("{pid}:{}", it.id);
+        if it.id.is_empty() {
+            let name = unique_name(m.project, m.graph, it);
+            return format!("{of} {} {} {name} {}", it.file, it.item_type, it.data);
+        }
+        match self.shared.contains(&of) {
+            true => {
+                let nth = self.nth.get_or_init(|| self.nth()).get(&r);
+                format!("{of} {} {nth:?}", unique_name(m.project, m.graph, it))
+            }
+            false => of,
+        }
+    }
+
+    fn nth(&self) -> HashMap<ItemRef, usize> {
+        let (mut out, mut with_id) = (HashMap::new(), HashMap::new());
+        for (project, m) in self.world.members.iter().enumerate() {
+            let pid = match project {
+                0 => "",
+                k => self.world.ids[k].unwrap_or_default(),
+            };
+            let items = m.iter().flat_map(|m| &m.project.items).enumerate();
+            for (item, it) in items.filter(|(_, it)| !it.id.is_empty()) {
+                let of = format!("{pid}:{}", it.id);
+                if self.shared.contains(&of) {
+                    let n: &mut usize = with_id.entry(of).or_default();
+                    out.insert(ItemRef { project, item }, *n);
+                    *n += 1;
+                }
+            }
+        }
+        out
+    }
+
+    /// The item that `name` or `PROJECT:NAME` is in this version ([`Self::identity`]); `name` where
+    /// it finds none.
+    fn item(&self, name: &str) -> String {
+        let found = |project: usize, n: &str| {
+            let m = self.world.member(project)?;
+            let item = m.graph.first_with_id(&m.project.items, n)?;
+            Some(self.identity(ItemRef { project, item }))
+        };
         // `PROJECT:NAME`, an item of another project.
         let external = || {
             let (pid, n) = name.split_once(':')?;
-            let world = self.ws.snapshot().world();
-            let m = world.member(world.index_of(pid)?)?;
-            found(pid, &m.project.items, m.graph, n)
+            found(self.world.index_of(pid)?, n)
         };
-        (own().or_else(external)).unwrap_or_else(|| name.to_string())
+        (found(0, name).or_else(external)).unwrap_or_else(|| name.to_string())
     }
 
-    /// The message without its places and what may be said otherwise of the same fault in another
-    /// version. An id is put in after the places are out: `p/lib:12345678-…` reads as one.
+    /// What is said of what the finding stands at, without places and what may be said otherwise of
+    /// the same fault in another version.
     fn message(&self, d: &Diagnostic) -> String {
-        match d.code {
+        let at = (self.places().at)
+            .get(&(d.file.as_str(), d.line, d.col))
+            .copied();
+        let words = match (d.code, at) {
             // The link is missing in both, whatever is said of links that do not count, of
             // projects not available and of what to do; that of another project's item starts
             // with its key.
-            Code::MissingIncomingLink | Code::MissingOutgoingLink => {
+            (Code::MissingIncomingLink | Code::MissingOutgoingLink, _) => {
                 let m = d.message.as_str();
                 let m = match m.starts_with("needs ") {
                     true => m,
                     false => m.find("' needs ").map_or(m, |at| &m[at + 2..]),
                 };
                 let ends = ["; ", " (`tyr link "].iter().filter_map(|e| m.find(e));
-                without_places(&m[..ends.min().unwrap_or(m.len())])
+                self.without_places(&m[..ends.min().unwrap_or(m.len())])
             }
             // As the text writes the link.
-            Code::BrokenLink => without_places(crate::check::without_the_advice(&d.message)),
-            // What the link leads to, here or in another project, as it is written: by its id.
-            Code::SuspectLink
-            | Code::UnreviewedLink
-            | Code::OldFingerprint
-            | Code::LinkToObsolete
-            | Code::LinkOutsideSelection
-            | Code::LinkInsideSelection => self.link(d).unwrap_or_else(|| self.words(d, true)),
-            Code::RefToObsolete => {
-                let name = (d.message.strip_prefix("reference to "))
-                    .and_then(|m| m.strip_suffix(", which is obsolete"));
-                name.map_or_else(|| d.message.clone(), |n| self.item(n))
+            (Code::BrokenLink, _) => {
+                self.without_places(crate::check::without_the_advice(&d.message))
             }
-            _ => self.words(d, d.code == Code::LinkCycle),
+            // The code and what it stands at say all: the message also names the item it leads to
+            // and says what to do, which depends on more than this link.
+            (
+                Code::SuspectLink
+                | Code::UnreviewedLink
+                | Code::OldFingerprint
+                | Code::LinkToObsolete
+                | Code::LinkOutsideSelection
+                | Code::LinkInsideSelection,
+                Some(At::Link(_)),
+            )
+            | (Code::RefToObsolete, Some(At::Ref(_))) => String::new(),
+            // The text that is wrong: what it is to be changes with the key of the item.
+            (Code::StaleLinkText, Some(At::Link(l))) => format!("{:?}", l.text),
+            (Code::StaleRef, Some(At::Ref(r))) => format!("{} {:?}", r.target, r.content),
+            (Code::LinkCycle, _) => match d.message.split_once(" cycle: ") {
+                Some((_, names)) => {
+                    let ids: Vec<String> = names.split(" → ").map(|n| self.item(n)).collect();
+                    ids.join(" → ")
+                }
+                None => d.message.clone(),
+            },
+            // Who else has the value, wherever that one stands, and not the next free one.
+            (Code::DuplicateUniqueValue, _) => {
+                let m = d.message.as_str();
+                let ends = ["; the next free is ", "; give one of them another value"];
+                let end = ends.iter().filter_map(|e| m.find(e)).min();
+                let m = &m[..end.unwrap_or(m.len())];
+                let by = m.find(" is also used by ").and_then(|n| {
+                    let who = n + " is also used by ".len();
+                    Some(who + m[who..].find(" at ")?)
+                });
+                self.without_places(&m[..by.unwrap_or(m.len())])
+            }
+            // Not every reason quotes the value.
+            (Code::InvalidFieldValue, _) => {
+                format!("{} {:?}", self.words(d), self.value(d, at))
+            }
+            // How many places there are: which ones.
+            (Code::ItemsNotRead, _) => format!("{} {}", self.words(d), self.not_read(d)),
+            _ => self.words(d),
+        };
+        format!("{words}\n{}", self.stands_at(d, at))
+    }
+
+    /// The words of the message, with ids for names as [`Self::by_id`] puts them in. An id is put in
+    /// after the places are out.
+    fn words(&self, d: &Diagnostic) -> String {
+        self.by_id(&self.without_places(crate::check::without_the_copy(&d.message)))
+    }
+
+    /// What `d` stands at, whatever its message says of it; nothing for its item as a whole.
+    fn stands_at(&self, d: &Diagnostic, at: Option<At>) -> String {
+        if let Some(at) = at {
+            return self.named(at);
+        }
+        let project = self.ws.project();
+        if d.code == Code::InvalidKnownGaps {
+            return self.entry(d.line);
+        }
+        let whole = self.holder(d).is_some_and(|i| {
+            let it = &project.items[i];
+            (it.line, it.col) == (d.line, d.col)
+        });
+        match whole {
+            true => String::new(),
+            false => (project.near.get(&(d.file.clone(), d.line, d.col)))
+                .cloned()
+                .unwrap_or_default(),
         }
     }
 
-    /// The words of the message, with ids for names as [`Self::by_id`] puts them in.
-    fn words(&self, d: &Diagnostic, prose: bool) -> String {
-        let m = without_places(crate::check::without_the_copy(&d.message));
-        self.by_id(&m, prose)
+    fn named(&self, at: At) -> String {
+        // This project, written out or not.
+        let pid = |p: &Option<String>| {
+            let own = self.ws.project().model.id.as_deref();
+            (p.as_deref().filter(|p| own != Some(*p)).unwrap_or_default()).to_string()
+        };
+        match at {
+            At::Link(l) => format!("link {} {}:{}", l.link_type, pid(&l.project), l.target),
+            At::Field(f) => format!("field {}", f.name),
+            At::Ref(r) => match target(&self.world, r) {
+                Target::Found { item, .. } => format!("ref {}", self.identity(item)),
+                _ => format!("ref {}:{}", pid(&r.project), r.target),
+            },
+            At::Query(q) => format!("query {}:{}", pid(&q.spec.project), q.spec.q),
+            At::List(n) => {
+                let of = self.places().of_list.get(&n).into_iter().flatten();
+                let of: Vec<String> = of.map(|at| self.named(*at)).collect();
+                let list = &self.ws.project().lists[n];
+                format!(
+                    "list {:?} {:?} {}",
+                    list.columns,
+                    list.layout,
+                    of.join(", ")
+                )
+            }
+        }
     }
 
-    /// The link that `d` stands at: its type, and the project and id of its target.
-    fn link(&self, d: &Diagnostic) -> Option<String> {
-        let links = self.links.get_or_init(|| {
-            let items = self.ws.project().items.iter();
-            let of = |it: &'a Item| it.links.iter().map(|l| ((&*it.file, l.line, l.col), l));
-            items.flat_map(of).collect()
+    /// The value of the field that `d` names first, as it is written.
+    fn value(&self, d: &Diagnostic, at: Option<At<'a>>) -> Option<&'a str> {
+        if let Some(At::Field(f)) = at {
+            return Some(&f.value);
+        }
+        let name = d.message.strip_prefix("field '")?.split('\'').next()?;
+        let project: &'a crate::scan::Project = self.ws.project();
+        let fields = match self.holder(d) {
+            Some(i) => &project.items[i].raw_fields,
+            None => {
+                &project
+                    .docs
+                    .iter()
+                    .find(|doc| doc.key == d.file)?
+                    .raw_fields
+            }
+        };
+        (fields.iter().find(|f| f.name == name)).map(|f| f.value.as_str())
+    }
+
+    /// The entry of the list of known gaps that line `line` is of, without its reason.
+    fn entry(&self, line: usize) -> String {
+        let text = (self.ws.project().model.known_gaps.text.as_deref()).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        let starts = |l: &&str| {
+            let first = l.trim_start().strip_prefix("- ").map(str::trim_start);
+            first.is_some_and(|f| {
+                ["missing:", "reason:", "items:"]
+                    .iter()
+                    .any(|k| f.starts_with(k))
+            })
+        };
+        let at = line.min(lines.len());
+        let from = lines[..at].iter().rposition(&starts).unwrap_or(0);
+        let to = (lines[at..].iter().position(starts)).map_or(lines.len(), |n| at + n);
+        let of = lines[from..to].iter().map(|l| l.trim());
+        let of: Vec<&str> = of
+            .filter(|l| !l.trim_start_matches("- ").starts_with("reason:"))
+            .collect();
+        of.join("\n")
+    }
+
+    /// What stands at the places of another project that could not be read.
+    fn not_read(&self, d: &Diagnostic) -> String {
+        let of = (self.world.ids.iter().zip(&self.world.members)).find(|(id, _)| {
+            id.is_some_and(|id| d.message.contains(&format!("`tyr --project {id} check`")))
         });
-        let l = links.get(&(d.file.as_str(), d.line, d.col))?;
-        let pid = l.project.as_deref().unwrap_or_default();
-        Some(format!("{} {pid}:{}", l.link_type, l.target))
+        let Some((_, Some(m))) = of else {
+            return String::new();
+        };
+        let (places, p) = (crate::not_read::places(m.project), m.project);
+        let mut out: Vec<String> = (p.near.iter())
+            .filter(|((file, line, _), _)| places.contains(&(file.as_str(), *line)))
+            .map(|((file, ..), text)| format!("{file} {text}"))
+            .chain((p.items.iter()).filter_map(|it| {
+                let at = (it.file.as_str(), it.line);
+                places
+                    .contains(&at)
+                    .then(|| format!("{} {}", it.file, it.id))
+            }))
+            .chain(places.iter().map(|(file, _)| file.to_string()))
+            .collect();
+        out.sort_unstable();
+        out.join(", ")
+    }
+
+    /// `message` with its places taken out ([`without_places`]): only behind a file of a project, since a
+    /// key may read as one, such as `R:1`.
+    fn without_places(&self, message: &str) -> String {
+        without_places(message, |end| self.files.contains(end))
     }
 
     /// `message` with the id of each item in place of its name, where that differs between the
-    /// versions: in the commands, and with `prose` in the words around them.
-    fn by_id(&self, message: &str, prose: bool) -> String {
+    /// versions, in the commands; in the words around them a name may be a value quoted.
+    fn by_id(&self, message: &str) -> String {
         if self.means.is_empty() {
             return message.to_string();
         }
@@ -186,7 +499,7 @@ impl<'a> Version<'a> {
             if c == '`' {
                 command = !command;
             }
-            let named = ((command || prose) && !last.is_some_and(part_of_a_name))
+            let named = (command && !last.is_some_and(part_of_a_name))
                 .then(|| self.name_at(rest))
                 .flatten();
             let n = match named {
@@ -232,265 +545,25 @@ fn part_of_a_name(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '#')
 }
 
-/// `message` with its places taken out: `FILE:LINE[:COL]`, `line N` and a link's line
-/// anchor (`#L4`, `#L4-L9`).
-pub fn without_places(message: &str) -> String {
+/// `message` without the line of each place, `FILE:LINE[:COL]` for a file that `is_file` knows by
+/// the [`path_end`] of its path, and without `line N` and a link's line anchor (`#L4`, `#L4-L9`).
+fn without_places(message: &str, is_file: impl Fn(&str) -> bool) -> String {
     type Patterns = (regex::Regex, regex::Regex, regex::Regex);
     static PLACE: std::sync::OnceLock<Patterns> = std::sync::OnceLock::new();
     let (file_line, line, anchor) = PLACE.get_or_init(|| {
         (
-            regex::Regex::new(r"[^\s'`()\[\]]+:\d+(:\d+)?\b").expect("a valid pattern"),
+            regex::Regex::new(r"([^\s'`()\[\]]+?):\d+(:\d+)?\b").expect("a valid pattern"),
             regex::Regex::new(r"\blines? \d+(-\d+)?").expect("a valid pattern"),
             regex::Regex::new(r"#L\d+(-L?\d+)?\b").expect("a valid pattern"),
         )
     });
-    let m = file_line.replace_all(message, "FILE:LINE");
+    let m = file_line.replace_all(message, |c: &regex::Captures| match is_file(&c[1]) {
+        true => format!("{}:LINE", &c[1]),
+        false => c[0].to_string(),
+    });
     let m = anchor.replace_all(&m, "#LN");
     line.replace_all(&m, "line N").into_owned()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::closed::tests::{Files, id, item, model, over, req, types};
-    use super::*;
-
-    const LINKS: &str = "  - {name: refines, from: req, to: sys, require_outgoing: true}\n  - {name: explains, from: note, to: req, review: true}\n";
-
-    /// Per finding of a missing, suspect or obsolete link and of a key: `CODE ITEM`, introduced
-    /// (`+`) or closed (`-`), and how many there are unchanged.
-    fn compared(base: Files, head: Files) -> Option<(Vec<String>, usize)> {
-        let f = over(base, head, &[])?.findings.unwrap();
-        let said = |sign: &str, rows: &[Diagnostic]| -> Vec<String> {
-            (rows.iter())
-                .map(|d| {
-                    let of = d.item.as_deref().unwrap_or_default();
-                    format!("{sign} {} {of}", d.code.as_str())
-                })
-                .collect()
-        };
-        let mut all = said("+", &f.introduced.rows);
-        all.extend(said("-", &f.closed.rows));
-        all.extend((f.no_longer_asked.rows.iter()).map(|n| format!("? {}", n.reason)));
-        all.sort();
-        Some((all, f.unchanged))
-    }
-
-    fn named(text: String, n: usize, key: &str) -> String {
-        text.replace(&format!("key=\"R-{n}\""), &format!("key=\"{key}\""))
-    }
-
-    /// An obsolete `sys`, and a note whose review of the link to `R-to` is of another text.
-    fn old(n: usize) -> String {
-        item(n, "sys", " obsolete=\"true\"", "Old.", &[])
-    }
-
-    fn suspect(n: usize, to: usize) -> String {
-        let print = format!("reviewed=\"v2:sha256:{}\" target=", "0".repeat(64));
-        item(n, "note", "", "Says.", &[&format!("explains {to}")]).replace("target=", &print)
-    }
-
-    /// <tyr-item id="0b6d9c52-6c0e-4b43-9f0c-5a4f6f9b7d21" type="unittest">
-    /// Where items only got another key, no finding is introduced or closed: of a missing link,
-    /// whose message names its item in a command; of a link that waits for a review and one to an
-    /// obsolete item, which name both ends; also where two items swap their keys, and a key gets
-    /// longer. A link to an obsolete item added beside leaves the missing link as it was.
-    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn a_new_key_alone_changes_no_finding() {
-        let m = || ("tyr-model.yaml", model(&types(), LINKS));
-        let to_old = item(2, "req", "", "It shall hold.", &["refines 5"]);
-        let all = [req(1), to_old.clone(), old(5), suspect(11, 1)].concat();
-        let base = [m(), ("r.md", all.clone())];
-        // R-1 and R-2 lack their link, R-2's leads to an obsolete item, and R-11's is suspect.
-        let Some(same) = compared(&base, &[]) else {
-            return;
-        };
-        assert_eq!(same, (vec![], 4));
-        let keys = |keys: &[(usize, &str)]| {
-            // `*` until all are given: a new key may be another item's old one.
-            let new = |text, (n, key): &(usize, &str)| named(text, *n, &format!("*{key}"));
-            (keys.iter()).fold(all.clone(), new).replace("\"*", "\"")
-        };
-        for head in [
-            keys(&[(1, "R-1x")]),
-            keys(&[(1, "Hold the car"), (2, "b"), (5, "R-50"), (11, "R-111")]),
-            keys(&[(1, "R-2"), (2, "R-1"), (11, "R-5"), (5, "R-11")]),
-        ] {
-            let got = compared(&base, &[("r.md", head.clone())]).unwrap();
-            assert_eq!(got, (vec![], 4), "{head}");
-        }
-        let linked = [req(1), old(5)].concat();
-        let base = [m(), ("r.md", linked)];
-        let more = [
-            named(item(1, "req", "", "It shall hold.", &["refines 5"]), 1, "A"),
-            old(5),
-        ];
-        let got = compared(&base, &[("r.md", more.concat())]).unwrap();
-        assert_eq!(got, (vec!["+ link-to-obsolete A".to_string()], 1));
-    }
-
-    /// <tyr-item id="5c7e1f0a-93b8-4d5e-8a27-1d1f0e3c6b84" type="unittest">
-    /// A finding is another one where another item has the key now: two items that swapped their
-    /// keys, one repaired and one broken; an item removed, and a new one with its key and its
-    /// fault; a link to an obsolete item that leads to another one of the same name. So is one on
-    /// an item that shares its id with another, by its key, and one on a new value of the key
-    /// that the model does not take either.
-    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn a_finding_of_the_item_that_has_the_key_now_is_new() {
-        let m = || ("tyr-model.yaml", model(&types(), LINKS));
-        let sys = || item(4, "sys", "", "Good.", &[]);
-        let linked = |n, to: &str| item(n, "req", "", "It shall hold.", &[to]);
-        let one = |base: &[String], head: &[String], said: &[&str], same: usize| {
-            let base = [m(), ("r.md", base.concat())];
-            let Some((all, unchanged)) = compared(&base, &[("r.md", head.concat())]) else {
-                return;
-            };
-            let all: Vec<&str> = all.iter().map(String::as_str).collect();
-            assert_eq!((all.as_slice(), unchanged), (said, same), "{head:?}");
-        };
-        // R-1 lacks its link at both: another item each time.
-        one(
-            &[sys(), req(1), linked(2, "refines 4")],
-            &[
-                sys(),
-                named(linked(1, "refines 4"), 1, "R-2"),
-                named(req(2), 2, "R-1"),
-            ],
-            &["+ missing-outgoing-link R-1", "- missing-outgoing-link R-1"],
-            0,
-        );
-        one(
-            &[req(1)],
-            &[named(req(3), 3, "R-1")],
-            &["+ missing-outgoing-link R-1", "? it was removed"],
-            0,
-        );
-        // Both lead to an obsolete R-5: the other missing link is the same one.
-        one(
-            &[old(5), old(6), linked(1, "refines 5")],
-            &[
-                named(old(5), 5, "R-6"),
-                named(old(6), 6, "R-5"),
-                linked(1, "refines 6"),
-            ],
-            &["+ link-to-obsolete R-1", "- link-to-obsolete R-1"],
-            1,
-        );
-        // Two items with one id, of which the first is asked for its link: R-1, then R-2.
-        let twin = |text: String| text.replace(&id(2), &id(1));
-        one(
-            &[sys(), req(1), twin(linked(2, "refines 4"))],
-            &[sys(), twin(req(2)), linked(1, "refines 4")],
-            &[
-                "+ duplicate-id R-1",
-                "+ missing-outgoing-link R-2",
-                "- duplicate-id R-2",
-                "- missing-outgoing-link R-1",
-            ],
-            0,
-        );
-        // One of them gone: what is left is the same.
-        one(
-            &[sys(), req(1), twin(linked(2, "refines 4"))],
-            &[sys(), req(1)],
-            &["- duplicate-id R-2"],
-            1,
-        );
-        let strict = types().replace("type: string", "type: {type: enum, values: [\"1\"]}");
-        let base = [
-            ("tyr-model.yaml", model(&strict, LINKS)),
-            ("r.md", named(req(1), 1, "x1")),
-        ];
-        let Some((all, _)) = compared(&base, &[("r.md", named(req(1), 1, "x2"))]) else {
-            return;
-        };
-        assert_eq!(
-            all,
-            ["+ invalid-field-value x2", "- invalid-field-value x1"]
-        );
-    }
-
-    /// <tyr-item id="8d3f6a12-5b7e-4c90-a1d4-2e9c0b7f4a36" type="unittest">
-    /// An item of another project that a link or a reference leads to is told by its id too: where
-    /// it, or an item here of the same key, only got another key, nothing is introduced or closed;
-    /// where two swap their keys and the link leads to the other, the finding is another one.
-    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn a_finding_at_a_link_to_another_project_is_of_its_item() {
-        let links = "  - {name: explains, from: note, to: 'p/lib:req', review: true}\n";
-        let own = format!(
-            "id: p/own\nexternals: [{{id: p/lib, path: lib}}]\n{}",
-            model(&types(), links)
-        );
-        let lib = format!("id: p/lib\nitems:\n{}", types());
-        // Items 1 and 2 of the other project, both obsolete, and one here that is called R-1.
-        let there = |one: &str, two: &str| {
-            let old = |n| item(n, "req", " obsolete=\"true\"", "Old.", &[]);
-            [named(old(1), 1, one), named(old(2), 2, two)].concat()
-        };
-        let here = |key: &str, to: usize| {
-            let see = format!(
-                "See <tyr-ref target=\"{}\" project=\"p/lib\"></tyr-ref>.",
-                id(to)
-            );
-            let note = suspect(11, 1)
-                .replace("type=\"explains\"", "project=\"p/lib\" type=\"explains\"")
-                .replace(&id(1), &id(to))
-                .replace("Says.", &see);
-            [named(item(7, "sys", "", "Own.", &[]), 7, key), note].concat()
-        };
-        let base = [
-            ("tyr-model.yaml", own),
-            ("lib/tyr-model.yaml", lib),
-            ("lib/l.md", there("R-1", "R-2")),
-            ("r.md", here("R-1", 1)),
-        ];
-        let Some((all, same)) = compared(&base, &[]) else {
-            return;
-        };
-        assert!(all.is_empty() && same == 3, "{all:?} {same}");
-        for head in [
-            [("r.md", here("R-7", 1)), ("lib/l.md", there("R-1", "R-2"))],
-            [("r.md", here("R-1", 1)), ("lib/l.md", there("R-9", "R-2"))],
-            [("r.md", here("R-1", 1)), ("lib/l.md", there("R-2", "R-1"))],
-        ] {
-            // What the reference should read changed with the key: that one is another one.
-            let (mut all, _) = compared(&base, &head).unwrap();
-            all.retain(|f| !f.contains("stale-ref"));
-            assert!(all.is_empty(), "{all:?} {head:?}");
-        }
-        let other = [("r.md", here("R-1", 2)), ("lib/l.md", there("R-2", "R-1"))];
-        let (all, _) = compared(&base, &other).unwrap();
-        for code in ["link-to-obsolete", "ref-to-obsolete"] {
-            for sign in ["+", "-"] {
-                let want = format!("{sign} {code} R-11");
-                assert!(all.contains(&want), "{want}: {all:?}");
-            }
-        }
-    }
-
-    /// <tyr-item id="e2a4b7d9-0f5c-4c1b-b8e6-7a3d2c1f9e05" type="unittest">
-    /// Findings that read the same are counted: where a link stood twice in an item and stands there
-    /// five times now, three are introduced, and the other way round three are closed.
-    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn findings_that_read_the_same_are_counted() {
-        let m = || ("tyr-model.yaml", model(&types(), LINKS));
-        let times = |n: usize| {
-            let links = vec!["explains 1"; n];
-            [req(1), item(11, "note", "", "Says.", &links)].concat()
-        };
-        for (from, to, sign) in [(2, 5, "+"), (5, 2, "-")] {
-            let base = [m(), ("r.md", times(from))];
-            let Some((all, _)) = compared(&base, &[("r.md", times(to))]) else {
-                return;
-            };
-            assert_eq!(all, vec![format!("{sign} duplicate-link R-11"); 3]);
-        }
-    }
-}
+mod tests;

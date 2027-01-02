@@ -18,6 +18,7 @@ mod conflict;
 pub(crate) use conflict::yaml as yaml_conflict;
 mod example;
 mod in_string;
+mod near;
 mod unread;
 mod unscanned;
 pub use broken_links::{Broken, Edit, Lead, Prose, Why};
@@ -419,6 +420,8 @@ pub struct Project {
     /// for a rescan to reuse (ADR 0030). Empty unless the scan was asked to keep them
     /// ([`Project::scan_with`], [`Keep`]); shared by the clones of a project.
     pub parses: std::sync::Arc<Parses>,
+    /// What stands where a problem of a tag was found ([`near`]), by file, line and column.
+    pub(crate) near: std::collections::HashMap<(String, usize, usize), String>,
 }
 
 /// What a scan keeps of each tagged file's parse ([`Project::parses`]).
@@ -700,6 +703,8 @@ pub struct FileScan {
     /// The links and anchors of a Markdown file, where the model has them judged
     /// (`broken_links:`; ADR 0067).
     pub prose: Option<std::sync::Arc<Prose>>,
+    /// [`Project::near`], of this file: by line and column.
+    pub(crate) near: Vec<(usize, usize, String)>,
 }
 
 impl FileScan {
@@ -734,6 +739,7 @@ impl FileScan {
             unread,
             marked,
             prose,
+            near,
         } = self;
         *items == other.items
             && *doc == other.doc
@@ -748,6 +754,7 @@ impl FileScan {
             && *unread == other.unread
             && *marked == other.marked
             && *prose == other.prose
+            && *near == other.near
     }
 
     /// What assembling a project takes of it ([`Parsed`]): all but the raw tags, left
@@ -771,6 +778,7 @@ impl FileScan {
             unread: self.unread.clone(),
             marked: self.marked,
             prose: self.prose.clone(),
+            near: self.near.clone(),
         }
     }
 
@@ -819,6 +827,7 @@ impl FileScan {
             unread: Vec::new(),
             marked: false,
             prose: None,
+            near: Vec::new(),
         }
     }
 }
@@ -1340,8 +1349,10 @@ pub(crate) fn scan_text_views(
         .flatten();
     let prose = (markdown && model.broken_links.is_some())
         .then(|| broken_links::read(model, rel, text, &parsed.items).into());
+    let near = near::near(text, &diagnostics);
     let fs = FileScan {
         prose,
+        near,
         items,
         raw: parsed.items,
         doc: parsed.doc,
@@ -1788,7 +1799,11 @@ impl Found {
         let mut unread = self.unread.into_inner().unwrap();
         unread.extend((diagnostics.iter()).filter_map(|d| unread::of_path(&model, d)));
         let mut marked = Vec::new();
+        let mut near = std::collections::HashMap::new();
         for (rel, mut fs) in results {
+            for (line, col, text) in std::mem::take(&mut fs.near) {
+                near.insert((rel.clone(), line, col), text);
+            }
             if fs.marked {
                 marked.push(rel.clone());
             }
@@ -1838,6 +1853,7 @@ impl Found {
             derive_errors: Vec::new(),
             derive_time: std::time::Duration::ZERO,
             parses: std::sync::Arc::new(self.kept.into_inner().unwrap().into_iter().collect()),
+            near,
         };
         // Derived values first: a reference may name an item by a derived key.
         if project.model.derives() {
