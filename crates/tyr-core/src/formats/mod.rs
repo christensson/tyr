@@ -29,8 +29,10 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 pub use comment::{BlockComment, CommentFormat, CommentSpec, LineComment, StringRule};
+#[cfg(test)]
 pub(crate) use markdown::markdown_heading;
 pub use markdown::{MarkdownFormat, is_tag_block_info, markdown_title, tag_block_fence};
+pub(crate) use markdown::{document_heading, document_title};
 pub(crate) use title::title_in_heading;
 pub use title::{clean_title, title_as_markdown, title_as_markdown_in_html};
 

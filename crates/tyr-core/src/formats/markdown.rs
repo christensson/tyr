@@ -53,6 +53,56 @@ pub fn markdown_heading(data: &str) -> Option<String> {
     heading_as_written(data, clean_title).map(clean_title)
 }
 
+/// The first heading of a document's text as plain text, by the rule every reader of its
+/// headings has ([`crate::markdown::headings`]): none in a comment or in front matter.
+pub(crate) fn document_heading(text: &str) -> Option<String> {
+    (crate::markdown::heading_lines(text).iter())
+        .map(|(_, _, t)| clean_title(t))
+        .find(|t| !t.is_empty())
+}
+
+/// The title of a document's text without its references: its first heading, else its first
+/// line that is shown, outside code, comments and tags of tyr's.
+pub(crate) fn document_title(text: &str) -> Option<String> {
+    let (_, hidden) = crate::markdown::heads_and_hidden(text);
+    document_heading(text).or_else(|| {
+        // Within a tag that goes on over several lines: the quote open in it, if any.
+        let mut tag: Option<Option<char>> = None;
+        let mut shown = (text.lines().zip(hidden)).filter(|(_, h)| h.is_none());
+        shown.find_map(|(l, _)| first_line_title(after_tags(l, &mut tag)))
+    })
+}
+
+/// What is left of `line` after the tags of tyr's it starts with, `tag` being the one that is
+/// open before it and after it.
+fn after_tags<'a>(line: &'a str, tag: &mut Option<Option<char>>) -> &'a str {
+    let mut rest = line;
+    loop {
+        let t = rest.trim_start();
+        if tag.is_none() && (t.starts_with("<tyr-") || t.starts_with("</tyr-")) {
+            *tag = Some(None);
+        }
+        let Some(quote) = tag else {
+            return rest;
+        };
+        let end = t.char_indices().find(|&(_, c)| {
+            match quote {
+                Some(q) if *q == c => *quote = None,
+                Some(_) => {}
+                None if c == '>' => return true,
+                None if c == '"' || c == '\'' => *quote = Some(c),
+                None => {}
+            }
+            false
+        });
+        let Some((k, _)) = end else {
+            return "";
+        };
+        *tag = None;
+        rest = &t[k + 1..];
+    }
+}
+
 /// The first heading of `data` with its inline Markdown, one that `plain` leaves something of.
 pub(super) fn heading_as_written(data: &str, plain: fn(&str) -> String) -> Option<&str> {
     let mut fence: Option<(char, usize)> = None;

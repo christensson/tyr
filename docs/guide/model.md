@@ -214,6 +214,9 @@ text (multi-line mode; group `title`, else the first group) or, on item types, f
 when it finds nothing, the first heading is used, else the first line (in a comment, the
 first sentence, which may wrap over lines).
 
+A Markdown document's title is its first heading outside front matter, comments and code, else
+its first line of text outside these, else the file's name.
+
 A title is that line as rendered Markdown shows it: `**bold**` without its stars,
 `[the guide](guide.md)` as its label, `\#3` as `#3`, a code span with its backticks. Every
 other character stays as written: `Range [°C]`, `Multiplies 2 * 3`, `t_max_`, and in a source

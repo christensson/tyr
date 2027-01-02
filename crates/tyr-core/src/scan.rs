@@ -1320,15 +1320,22 @@ pub(crate) fn scan_text_views(
     let doc_title = markdown
         .then(|| {
             // The lines before the first tag's are the same without tags: a heading there is
-            // also the first heading of the text without tags, found without copying it.
-            let first = (text.find("<tyr-").into_iter())
-                .chain(text.find("</tyr-"))
+            // also the first heading of the text without tags, found without copying it. Front
+            // matter goes first, which a tag in it would end.
+            let text = text.trim_start_matches('\u{feff}');
+            let front = crate::markdown::front_matter_lines(text);
+            let body = match text.split_inclusive('\n').take(front).map(str::len).sum() {
+                0 => text,
+                n => &text[n..],
+            };
+            let first = (body.find("<tyr-").into_iter())
+                .chain(body.find("</tyr-"))
                 .min();
-            let head = first.map_or(text, |f| {
-                &text[..text[..f].rfind('\n').map_or(0, |p| p + 1)]
+            let head = first.map_or(body, |f| {
+                &body[..body[..f].rfind('\n').map_or(0, |p| p + 1)]
             });
-            crate::formats::markdown_heading(head)
-                .or_else(|| ft.format.title(&crate::refs::without_tags(text)))
+            crate::formats::document_heading(head)
+                .or_else(|| crate::formats::document_title(&crate::refs::without_tags(body)))
         })
         .flatten();
     let prose = (markdown && model.broken_links.is_some())
@@ -2206,7 +2213,9 @@ mod tests {
     /// <tyr-item id="4f8d5cd6-97d0-4f80-a881-b2ece0ab27a9" type="unittest">
     /// A Markdown document's title is its first heading, references left out, wherever tags
     /// stand: before the first tag, after it, on the heading's line, in an item, as a setext
-    /// heading's text under a tag; without a heading, its first line.
+    /// heading's text under a tag. One in front matter, in a comment or in code is none;
+    /// without a heading it is the first line outside these and outside tags, and where there
+    /// is none, the file's name.
     /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2234,8 +2243,47 @@ mod tests {
             (format!("{r}\nShown\n---\n\n{item}"), "Shown"),
             (format!("Intro\n{r}\n---\n\n{item}"), "Intro"),
             (format!("Words first.\n\n{item}"), "Words first."),
+            (format!("---\nt: x\n---\n# Real\n\n{item}"), "Real"),
+            (
+                format!("---\r\nt: x\r\n---\r\n\r\n{item}\r\n# Real\r\n"),
+                "Real",
+            ),
+            (format!("---\nt: x\n---\n\nWords.\n\n{item}"), "Words."),
+            (format!("\u{feff}---\nt: x\n---\n# Real\n\n{item}"), "Real"),
+            (format!("\u{feff}# Real\n\n{item}"), "Real"),
+            // No front matter: a rule, and one that nothing closes.
+            (format!("---\n\n# Real\n\n{item}"), "Real"),
+            (format!("<!--\n# c\n-->\n\n# Real\n\n{item}"), "Real"),
+            (format!("<!-- a licence -->\n\nWords.\n\n{item}"), "Words."),
+            (format!("```\n# c\n```\n\n# Real\n\n{item}"), "Real"),
+            (format!("```\nc\n```\n\nWords.\n\n{item}"), "Words."),
+            (
+                format!("<tyr-doc owner=\"me\"/>\n\nWords.\n\n{item}"),
+                "Words.",
+            ),
+            (
+                format!("<tyr-doc owner=\"me\"/>\n\n# Real\n\n{item}"),
+                "Real",
+            ),
+            (
+                "<tyr-doc owner=\"me\"\n  note=\"a > b\n c\"\n  state=\"x\"/>\n\nWords.\n".into(),
+                "Words.",
+            ),
+            (item.replace(">\nText.", ">Text."), "Text."),
+            (
+                format!("See <!-- c --> this.\n\n{item}"),
+                "See <!-- c --> this.",
+            ),
         ] {
             assert_eq!(scan(&text).doc_title.as_deref(), Some(title), "{text:?}");
+        }
+        for text in [
+            "<tyr-doc owner=\"me\"/>\n",
+            "---\nt: x\n---\n",
+            "<!-- c -->\n",
+            "\n",
+        ] {
+            assert_eq!(scan(text).doc_title, None, "{text:?}");
         }
     }
 
