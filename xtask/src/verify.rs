@@ -18,8 +18,8 @@
 //!
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick`, with `--full`
 //! `--merge`), the wasm's size, raw and gzipped, and which build's it is (held to the
-//! budgets with `--full`, which needs CI's Rust and wasm-opt: the merge build is the larger,
-//! so what passes here passes in CI; the quick build's sizes only shown), tyr
+//! budgets with `--full`, which needs CI's Rust and wasm-opt: the merge build has been about
+//! 1 % larger than the release build, whose size CI checks itself; the quick build's sizes only shown), tyr
 //! rebuilt with the app and the browser tests on it (`crates/tyr/tests/browser`: Linux only,
 //! and left out, and named, where there is no Chrome); `tyr check --strict --unscanned` and
 //! `tyr coverage` (100 %) on the repository; "test events": the outputs of this run's
@@ -757,8 +757,8 @@ impl Env {
     }
 
     /// `cargo xtask web`, the wasm's size, and tyr built with the app. With `--full` the
-    /// size is held to the budget of the release build, which the merge build, a little
-    /// larger, passes only if that does; the quick build's size is shown, so that a jump
+    /// size is held to the budget of the release build, also of the merge build, which has
+    /// been about 1 % larger (CI checks the release build itself); the quick build's size is shown, so that a jump
     /// stands out.
     fn web_tail(&self, opts: &Options, ci_wasm: Option<&str>) -> Vec<Step> {
         let (full, profile) = (opts.full, web_profile(opts));

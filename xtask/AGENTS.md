@@ -16,8 +16,8 @@ what every change needs, common pitfalls.
   the gate on tyr's own results, kept 90 days; ADR 0045);
   `build.yml` builds the four targets' archives from one commit for `dev-release.yml`
   (after CI passes on main, or by hand; replaces the `dev` pre-release, README
-  "Development builds") and `release.yml` (a signed tag `vX.Y.Z`: release-check, build,
-  every test without the front ends, `tyr self-test` per target, CI's events of the commit judged, publish; by hand a dry
+  "Development builds") and `release.yml` (a signed tag `vX.Y.Z`: release-check, every test without
+  the front ends, build, `tyr self-test` per target, CI's events of the commit judged, publish; by hand a dry
   run; ADR 0043).
 
 ## Pitfalls

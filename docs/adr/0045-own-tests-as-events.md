@@ -43,7 +43,9 @@ the means to say it per requirement, from a run's files.
 - **A gate per system**: 31 requirements have no test on Windows (30 on macOS): their
   web app tests run on Linux only.
 - **Running the tests again in the release**: an hour of runners for what CI ran on the
-  same commit.
+  same commit. Since 2027-01 a release runs one lane of its own, every crate's tests without
+  the optional front ends, in one job on Linux: neither CI nor, since then, a merge runs the
+  libraries' so. It only has to pass; its results are no events.
 - **The code's own mapping table (test name → id)**: a second truth beside the item.
 
 ## Consequences

@@ -69,8 +69,8 @@ Two things are left out, and named; `--all` runs them:
   a removed one, or nothing changed: every step. The tests of the default lane, xtask and the
   app always run, since they read the whole repository.
 - With `--full` too: **tests that end the same without the front ends**, which the default lane
-  ran. The libraries' (no features; a release's workflow runs them again), and the CLI's but for
-  those `verify/slim.rs` finds (CI runs them all again): only those with
+  ran. The libraries' (no features; a release's workflow runs them again), and those of the
+  CLI that `verify/slim.rs` finds (CI runs them again): only those with
   `tui`, `mcp`, `webui`, `rendered` or `"point` in their code, or `feature = `, run a second
   time. A new `#[cfg(feature = …)]` inside code both builds have goes into its `GATES`, which
   a test asks for. clippy looks at `tyr` alone there, as CI's, and with `--full` at every crate.

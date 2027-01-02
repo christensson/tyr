@@ -339,7 +339,8 @@ build in 16 units (a third of the time, about 1 % larger) and `--full --all` wit
 build itself; `--full` adds CI's feature matrix,
 tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for
 Windows and macOS when those targets are installed. Its last step, "test events", turns
-the output of the tests it ran and `tyr self-test --events` into events per test item in
+the output of the tests it ran and the self-test's events (kept by its test, else from a run
+for them) into events per test item in
 `target/tyr-events/` (`cargo xtask test-events`) and judges them with `tyr events`,
 strictly with `--web` (ADR 0045). What CI runs is in
 [How tyr is developed](docs/development-process.md#verification). A signed tag `vX.Y.Z`
