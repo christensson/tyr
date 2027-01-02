@@ -339,7 +339,7 @@ fn no_command_stands_for_a_word_that_no_form_holds() {
     }
 }
 
-/// <tyr-item id="3b3fd8df-616c-4af1-9002-9b966abe4ecd" type="unittest">
+/// <tyr-item id="3b3fd8df-616c-4af1-9002-9b966abe4ecd" type="unittest" runs_on="linux, macos">
 /// A name or a path in a hint stands as it is where a POSIX shell takes it so, also with a `~`,
 /// `^`, `#` or `=` within it, else in quotes: `sh` hands over the name itself, and runs nothing.
 /// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
