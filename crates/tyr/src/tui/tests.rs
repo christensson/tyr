@@ -22,6 +22,7 @@ mod listed;
 mod many;
 mod narrow;
 mod opener;
+mod places_gone;
 mod project;
 mod questions;
 mod readonly;

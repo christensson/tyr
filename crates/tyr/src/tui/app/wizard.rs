@@ -270,7 +270,12 @@ impl App {
     pub(super) fn advance(&mut self, mut w: Wizard) {
         let mut next = self.next_prompt(&w);
         // The question open is then no longer the one last answered.
-        let given_again = matches!(next, Ok(Some(_))) && !w.later.is_empty();
+        // Nor is a file or a place asked for before the next of them.
+        let first = match &next {
+            Ok(Some(Prompt::Pick(p))) => !p.places.is_empty(),
+            _ => w.answers.last().is_some_and(|a| a == NEW_OPT),
+        };
+        let given_again = matches!(next, Ok(Some(_))) && !w.later.is_empty() && !first;
         if given_again {
             w.answers.append(&mut w.later);
             next = self.next_prompt(&w);
@@ -319,13 +324,16 @@ impl App {
             true => Stop(format!("{} is gone: nothing written", w.name)).into(),
             false => match self.chapter_gone(&w) {
                 Some(why) => Stop(why).into(),
-                None => self.beside_gone(&mut w).map_or(e, anyhow::Error::msg),
+                None => match self.beside_lost(&w) {
+                    Some(why) => Stop(why).into(),
+                    None => self.beside_gone(&mut w).map_or(e, anyhow::Error::msg),
+                },
             },
         };
         // Read again: the write may have found the document changed.
         // A new file chosen for a move stays one: what is there by now was not chosen.
         if let Some(s) = &mut w.spot
-            && (w.kind != WizardKind::Move || s.outline.is_some())
+            && (s.outline.is_some() || !matches!(w.kind, WizardKind::Move | WizardKind::MoveMany))
         {
             s.read_again(&self.ws);
         }
@@ -347,12 +355,6 @@ impl App {
             }
             // Gone, or its row is an entry of its own now, which `space d` takes out.
             WizardKind::RemoveList if self.list_to_remove(&w).is_none() => false,
-            WizardKind::Move => {
-                let asked = self.ask_again(&mut w, &e);
-                // A place chosen is one of the document chosen before it, never of another.
-                w.later.clear();
-                asked
-            }
             _ => self.ask_again(&mut w, &e),
         };
         if asked {
@@ -387,6 +389,11 @@ impl App {
                 // A value is the answer for its field only.
                 if w.kind != WizardKind::SetField {
                     later.append(&mut w.later);
+                    // A place is one of the file answered before it, never of another: it is
+                    // asked for again.
+                    if later.first().is_some_and(|a| a == PLACE_OPT) {
+                        later.remove(0);
+                    }
                     w.later = later;
                 }
                 early
@@ -953,6 +960,9 @@ impl App {
                         if a.len() == base {
                             self.child_file_allowed(&ty, file)?;
                         }
+                        if w.placed().is_none() {
+                            self.still_listed(&a[..base])?;
+                        }
                         let path = self.child_place(&ty, file)?.0;
                         let file = model.rel_path(&path);
                         new.down = self.origin(w).map(|_| w.origin.clone());
@@ -1407,6 +1417,7 @@ impl App {
                             _ if w.placed().is_some() => {}
                             (Some(_), _) => args.after = Some(w.origin.clone()),
                             (None, Some(spot)) => {
+                                self.not_gone(spot, "written")?;
                                 let at = spot.args(&self.ws)?;
                                 args.file = Some(PathBuf::from(&spot.file));
                                 (args.under, args.first, args.line) = (at.under, at.first, at.line);
@@ -1429,6 +1440,9 @@ impl App {
                         }
                         // Next to the last child of this type when it is in the same file.
                         let (file, base) = child_file(a);
+                        if w.placed().is_none() {
+                            self.still_listed(&a[..base])?;
+                        }
                         match self.child_place(&args.item_type, file.unwrap_or_default())? {
                             (_, Some(i)) => args.after = Some(self.ws.item(i).id.clone()),
                             (path, None) => args.file = Some(path),

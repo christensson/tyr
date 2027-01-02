@@ -452,6 +452,14 @@ impl App {
         }
     }
 
+    /// Why no answer writes the new item of `w`: the one it was to go after is gone with its
+    /// whole document.
+    pub(super) fn beside_lost(&self, w: &Wizard) -> Option<String> {
+        let gone = w.kind == WizardKind::Sibling && self.origin(w).is_none();
+        let file = w.beside.as_ref().filter(|_| gone)?.file();
+        (!in_root(&self.ws, file).exists()).then(|| format!("{file} is gone: nothing written"))
+    }
+
     /// The item that the new one of `w` was to go after is gone: it goes to the end of that
     /// one's chapter, or of the document when the chapter is gone too. What to say of it,
     /// once.
@@ -841,6 +849,7 @@ impl App {
 
     /// The place `spot`, as the document is now, in the arguments of `create`.
     pub(super) fn put_at(&self, args: &mut CreateArgs, spot: &Spot) -> Result<()> {
+        self.not_gone(spot, "written")?;
         let at = spot.args(&self.ws)?;
         args.file = Some(in_root(&self.ws, &spot.file));
         (args.before, args.after) = (at.before, at.after);
@@ -1229,6 +1238,37 @@ impl App {
         self.mode = Mode::Wizard(w);
     }
 
+    /// The file that a move to `spot` writes. A document that was there is not made anew, nor
+    /// is a new file written to that another made meanwhile, whose places nobody saw.
+    pub(super) fn goes_to(&self, spot: &Spot) -> Result<PathBuf> {
+        self.not_gone(spot, "moved")?;
+        let file = in_root(&self.ws, &spot.file);
+        if spot.outline.is_none() && file.exists() {
+            anyhow::bail!("{} is there by now: choose a place in it", spot.file);
+        }
+        Ok(file)
+    }
+
+    /// Refuse `spot`, chosen in a document that was there, once that is gone: nothing `done`.
+    pub(super) fn not_gone(&self, spot: &Spot, done: &str) -> Result<()> {
+        if spot.outline.is_some() && !in_root(&self.ws, &spot.file).exists() {
+            return Err(Stop(format!("{} is gone: nothing {done}", spot.file)).into());
+        }
+        Ok(())
+    }
+
+    /// Refuse the last of `answers`, a file chosen from a list, once it is gone: only one that
+    /// was typed is made.
+    pub(super) fn still_listed(&self, answers: &[String]) -> Result<()> {
+        let [before @ .., file] = answers else {
+            return Ok(());
+        };
+        if before.last().is_none_or(|b| b != NEW_OPT) && !in_root(&self.ws, file).exists() {
+            anyhow::bail!("{file} is gone: choose another");
+        }
+        Ok(())
+    }
+
     /// Move the item the wizard started from to the place chosen: `tyr move`.
     pub(super) fn make_move(&mut self, w: &Wizard) -> Result<String> {
         let spot = (w.spot.as_ref()).ok_or_else(|| anyhow::anyhow!("no place is chosen"))?;
@@ -1238,14 +1278,7 @@ impl App {
             let place = w.place.as_ref().map_or("there", |p| &p.text);
             return Ok(format!("{name} is already {place}; nothing written"));
         }
-        let file = in_root(&self.ws, &spot.file);
-        // Chosen in a document that was there: it is not made anew.
-        if spot.outline.is_some() && !file.exists() {
-            return Err(Stop(format!("{} is gone: nothing moved", spot.file)).into());
-        }
-        if spot.outline.is_none() && file.exists() {
-            anyhow::bail!("{} is there by now: choose a place in it", spot.file);
-        }
+        let file = self.goes_to(spot)?;
         let at = spot.args(&self.ws)?;
         let r = tyr_core::api::moving::run(
             &mut self.ws,

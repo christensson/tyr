@@ -767,7 +767,7 @@ fn a_new_childs_file_starts_where_its_type_is() {
 }
 
 /// A project of a requirement and the C tests of `probe.c`, `test_b` alone without an item.
-fn probes() -> (tempfile::TempDir, App) {
+pub(super) fn probes() -> (tempfile::TempDir, App) {
     let model = concat!(
         "items:\n  - {name: req, files: [markdown]}\n",
         "  - {name: test, paths: ['*.c', 't/**']}\n",
@@ -1106,8 +1106,8 @@ fn a_move_refused_at_the_write_is_asked_again() {
 /// A move whose files changed before Enter writes to no place that was not chosen: with the
 /// item gone to another document under an equal heading, nothing is chosen there; where the
 /// document chosen may not hold it any more, another one is asked for, and then its place; a
-/// document that is gone closes the question and is not made anew, nor is it chosen as a new
-/// file where the lock was held meanwhile. A new file typed stays chosen until it is there.
+/// document that is gone closes the question and is not made anew, and another is asked for
+/// where the lock was held meanwhile. A new file typed stays chosen until it is there.
 /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1187,7 +1187,10 @@ fn a_move_never_goes_where_nobody_chose() {
     std::fs::remove_file(path("plain.md")).unwrap();
     press(&mut app, KeyCode::Enter);
     drop(held);
-    assert!(question(&app).2.is_some_and(|e| e.contains("write lock")));
+    let (title, _, error) = question(&app);
+    assert_eq!(title, "Move SW-PED-1: which document");
+    let gone = "reqs/plain.md is gone: choose another";
+    assert_eq!(error.as_deref(), Some(gone));
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.status, "choose one first: ↑ ↓ or type");
     assert!(!path("plain.md").exists());

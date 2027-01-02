@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::place::{NEW_OPT, OTHER_OPT, PLACE_OPT, in_root, same_place};
+use super::place::{NEW_OPT, OTHER_OPT, PLACE_OPT, same_place};
 use super::*;
 use tyr_core::api::link::{LinkArgs, LinkManyResult};
 use tyr_core::api::moving::{self, MoveArgs};
@@ -837,7 +837,10 @@ impl App {
                 hint: "its path in the project, such as reqs/lamp.md".into(),
                 value: String::new(),
             }),
-            Some(file) => Prompt::Pick(self.move_picker(items, file)?),
+            Some(file) => {
+                self.still_listed(&w.answers)?;
+                Prompt::Pick(self.move_picker(items, file)?)
+            }
             None => {
                 // The document of the first of them, if they all may be there.
                 let it = self.ws.item(items[0]);
@@ -871,6 +874,7 @@ impl App {
     /// `move` of `items` to the place chosen.
     fn move_many_args(&self, w: &Wizard, items: &[usize]) -> Result<MoveArgs> {
         let spot = (w.spot.as_ref()).ok_or_else(|| anyhow::anyhow!("no place is chosen"))?;
+        let file = self.goes_to(spot)?;
         let at = spot.args(&self.ws)?;
         Ok(MoveArgs {
             items: self.ids(items),
@@ -882,7 +886,7 @@ impl App {
             line: at.line,
             // Found again just now.
             expected_line: None,
-            to: Some(in_root(&self.ws, &spot.file).to_string_lossy().into_owned()),
+            to: Some(file.to_string_lossy().into_owned()),
             expected: Vec::new(),
         })
     }
