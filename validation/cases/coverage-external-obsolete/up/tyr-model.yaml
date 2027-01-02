@@ -1,0 +1,7 @@
+id: up
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}

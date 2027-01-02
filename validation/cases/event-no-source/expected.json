@@ -32,7 +32,7 @@
       {
         "events": 2,
         "file": "run.log",
-        "sha256": "79e6f485d15645449fdc3ca5d2aeb55172ce6498de8ee0c2a1ee2208551ceb7b",
+        "sha256": "705b48ca5da83416a6eac3d984c665d99379bc1835984de5187687899bff6492",
         "sources": 1
       }
     ],
@@ -43,9 +43,10 @@
     "types": [
       {
         "counts": {
+          "not_concluded": 1,
           "pass": 1
         },
-        "events": 1,
+        "events": 2,
         "label": "Test results",
         "outcome": {
           "fail": [
@@ -79,6 +80,29 @@
                   "status": "passed"
                 },
                 "file": "run.log",
+                "line": 1,
+                "outcome": "not_concluded"
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "not_concluded"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
                 "line": 3,
                 "outcome": "pass",
                 "source": 0
@@ -100,7 +124,7 @@
         "through": [
           {
             "counts": {
-              "partly": 1
+              "not_concluded": 1
             },
             "items": [
               {
@@ -114,12 +138,12 @@
                   "title": "The first requirement.",
                   "type": "req"
                 },
-                "status": "partly",
+                "status": "not_concluded",
                 "targets": [
                   {
                     "id": "aaaaaaaa-0000-4000-8000-00000000000a",
                     "name": "T-1",
-                    "outcome": "none"
+                    "outcome": "not_concluded"
                   },
                   {
                     "id": "aaaaaaaa-0000-4000-8000-00000000000b",
@@ -132,10 +156,7 @@
             "link": "verifies"
           }
         ],
-        "type": "result",
-        "without_result": {
-          "count": 1
-        }
+        "type": "result"
       }
     ],
     "warnings": 0
@@ -170,7 +191,7 @@
       "files": [
         {
           "file": "run.log",
-          "sha256": "79e6f485d15645449fdc3ca5d2aeb55172ce6498de8ee0c2a1ee2208551ceb7b"
+          "sha256": "705b48ca5da83416a6eac3d984c665d99379bc1835984de5187687899bff6492"
         }
       ],
       "ok": false,
@@ -184,19 +205,19 @@
       ],
       "types": [
         {
-          "events": 1,
+          "events": 2,
           "label": "Test results",
           "outcomes": {
+            "not_concluded": 1,
             "pass": 1
           },
-          "targets": 1,
+          "targets": 2,
           "through": {
             "verifies": {
-              "partly": 1
+              "not_concluded": 1
             }
           },
-          "type": "result",
-          "without_result": 1
+          "type": "result"
         }
       ],
       "warnings": 0
@@ -220,7 +241,7 @@
         {
           "events": 2,
           "file": "run.log",
-          "sha256": "79e6f485d15645449fdc3ca5d2aeb55172ce6498de8ee0c2a1ee2208551ceb7b",
+          "sha256": "705b48ca5da83416a6eac3d984c665d99379bc1835984de5187687899bff6492",
           "sources": 1
         }
       ],
@@ -231,9 +252,10 @@
       "types": [
         {
           "counts": {
+            "not_concluded": 1,
             "pass": 1
           },
-          "events": 1,
+          "events": 2,
           "label": "Test results",
           "outcome": {
             "fail": [
@@ -267,6 +289,29 @@
                     "status": "passed"
                   },
                   "file": "run.log",
+                  "line": 1,
+                  "outcome": "not_concluded"
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "not_concluded"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
                   "line": 3,
                   "outcome": "pass",
                   "source": 0
@@ -288,7 +333,7 @@
           "through": [
             {
               "counts": {
-                "partly": 1
+                "not_concluded": 1
               },
               "items": [
                 {
@@ -302,12 +347,12 @@
                     "title": "The first requirement.",
                     "type": "req"
                   },
-                  "status": "partly",
+                  "status": "not_concluded",
                   "targets": [
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000a",
                       "name": "T-1",
-                      "outcome": "none"
+                      "outcome": "not_concluded"
                     },
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000b",
@@ -320,10 +365,7 @@
               "link": "verifies"
             }
           ],
-          "type": "result",
-          "without_result": {
-            "count": 1
-          }
+          "type": "result"
         }
       ],
       "warnings": 0
@@ -364,7 +406,7 @@
       "event_files": [
         {
           "file": "run.log",
-          "sha256": "79e6f485d15645449fdc3ca5d2aeb55172ce6498de8ee0c2a1ee2208551ceb7b"
+          "sha256": "705b48ca5da83416a6eac3d984c665d99379bc1835984de5187687899bff6492"
         }
       ],
       "model": {
@@ -403,19 +445,19 @@
         "ok": false,
         "types": [
           {
-            "events": 1,
+            "events": 2,
             "label": "Test results",
             "outcomes": {
+              "not_concluded": 1,
               "pass": 1
             },
-            "targets": 1,
+            "targets": 2,
             "through": {
               "verifies": {
-                "partly": 1
+                "not_concluded": 1
               }
             },
-            "type": "result",
-            "without_result": 1
+            "type": "result"
           }
         ],
         "warnings": 0

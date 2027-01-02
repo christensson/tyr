@@ -279,6 +279,16 @@
       ]
     },
     {
+      "case": "coverage-external-obsolete",
+      "hash": "a6e6beb607714c45",
+      "id": "b20a53b7-1bc5-44bc-9cdb-bebb4ec203f7",
+      "title": "An obsolete item covers no item of another project",
+      "verifies": [
+        "SW-PROJ-6",
+        "SW-OBS-3"
+      ]
+    },
+    {
       "case": "coverage-external-subject",
       "hash": "0549197755735fc3",
       "id": "b6f3b479-fdbe-406e-9884-12978ab146e8",
@@ -657,7 +667,7 @@
     },
     {
       "case": "event-no-source",
-      "hash": "5cdebc25c9d9e685",
+      "hash": "60b9ee076f8e08cf",
       "id": "94d90b11-7da4-4ac0-83d2-0b6dbe38d72d",
       "title": "An event before any source is an error",
       "verifies": [
@@ -5011,6 +5021,7 @@
     },
     {
       "cases": [
+        "coverage-external-obsolete",
         "coverage-external-subject",
         "coverage-external-target",
         "coverage-obsolete-ends",
@@ -5329,6 +5340,7 @@
     {
       "cases": [
         "coverage-except-external",
+        "coverage-external-obsolete",
         "coverage-external-subject",
         "coverage-external-target",
         "external-unavailable"
@@ -5346,7 +5358,7 @@
         "external-unavailable",
         "external-unavailable-required"
       ],
-      "hash": "40c8b787a5e4468c",
+      "hash": "422be6e4aac1a446",
       "id": "ff826de4-29e9-4d40-833f-e30b578626fb",
       "key": "SW-PROJ-10",
       "title": "Coverage without an external project",

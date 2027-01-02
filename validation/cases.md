@@ -440,6 +440,27 @@ Malfunction it reveals: External items not counted for the rule, so `N-2` passes
 ```
 
 ```xml tyr
+<tyr-item id="b20a53b7-1bc5-44bc-9cdb-bebb4ec203f7" type="case">
+```
+
+### An obsolete item covers no item of another project
+
+Fault: Need `N-1` in project `up` is satisfied only by `R-1`, which is obsolete.
+
+Near miss: `N-2` is satisfied by the same obsolete `R-1` and by the current `R-2`.
+
+Expected: One `missing-incoming-link` error on `up:N-1`, in `[up] n.md`; `coverage` counts 1 of 2.
+
+Malfunction it reveals: A link from an obsolete item counted as cover for an item of another project, though not for one of its own.
+
+```xml tyr
+<tyr-field name="case">coverage-external-obsolete</tyr-field>
+<tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="9a015637-caae-43c6-9d7f-ad618db92d07" type="case">
 ```
 
@@ -1056,11 +1077,11 @@ Malfunction it reveals: A duplicate missed, the first item reported instead of t
 
 ### An event before any source is an error
 
-Fault: In `run.log`, an event for `T-1` comes before the first `<tyr-event-source>`.
+Fault: In `run.log`, an event for `T-1` that names its type and says `passed` comes before the first `<tyr-event-source>`.
 
 Near miss: An event for `T-2` after the source.
 
-Expected: One `event-no-source` error at `run.log:1`; the event is left out (its type cannot be known), so `T-1` has no outcome and `R-1` is `partly`; `T-2` passes.
+Expected: One `event-no-source` error at `run.log:1`; the event does not count, so `T-1` and with it `R-1` are `not_concluded`; `T-2` passes.
 
 Malfunction it reveals: An event of an unknown run taken as evidence, or the events after a source reported.
 
