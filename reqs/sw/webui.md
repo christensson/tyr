@@ -386,7 +386,7 @@ Marking a chosen group, by its button or the key that marks a link, shall ask fi
 
 ### Narrow the links to review in the browser
 
-**Show only…** (`f`) in Review shall narrow its list to the links written in items of a type, in a folder or in a document, each offered with the number of its links where it leaves some out, or in the items a CEL query finds, and **Show all** (`F`) shall show all links again. The heading shall say how many of all links to review are shown and which (`42 of 1287 links to review, in tests/pump/`). The groups shall be those of the links shown, so that marking one marks no link left out. An empty narrowed list shall say how to show all. A query with a mistake shall stay in its field with what is wrong; one that a later model refuses shall be dropped, saying so. Review opened on a link that is left out shall show all links.
+**Show only…** (`f`) in Review shall narrow its list to the links written in items of a type, in a folder or in a document, each offered with the number of its links where it leaves some out, or in the items a CEL query finds, and **Show all** (`F`) shall show all links again. The heading shall say how many of all links to review are shown and which (`42 of 1287 links to review, in tests/pump/`). The groups shall be those of the links shown, so that marking one marks no link left out, and after each change of the project the list shall hold the links found then. An empty narrowed list shall say how to show all. A query with a mistake shall stay in its field with what is wrong; one that a later model refuses shall be dropped, saying so. Review opened on a link that is left out shall show all links.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-64</tyr-field>

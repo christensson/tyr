@@ -1591,7 +1591,7 @@ mod tests {
     /// <tyr-item id="2e7b4c90-1d5a-4a86-8c3f-90b6d1e7a245" type="unittest">
     /// What is asked of `set` replaces, adds, takes away or removes, and nothing while no
     /// value is given; the preview and the write send the same items with the hashes shown, and
-    /// the preview of as many other items, or of another change, is not taken for this one's;
+    /// what was said of them is not said of as many other items, or of another change;
     /// the command names every one of many items.
     /// <tyr-link type="verifies" target="12954266-19b4-4c7a-9fa6-4eebe2567ff7"></tyr-link>
     /// </tyr-item>
@@ -1615,7 +1615,8 @@ mod tests {
         assert_eq!(write["expected"], json!(["h1", "h2"]));
         look["check"] = json!(false);
         assert_eq!(look, write);
-        // What was shown stands for these items and this change, not for as many others.
+        // What is said stays for these items and this change, also where one of them was
+        // changed since, not for as many others.
         let others = Asked {
             ids: types(&["id-1", "id-3"]),
             ..a.clone()
@@ -1624,7 +1625,11 @@ mod tests {
             arg: "tags=cold".into(),
             ..a.clone()
         };
-        assert!(a.same(&a) && !a.same(&others) && !a.same(&cold));
+        let since = Asked {
+            hashes: types(&["h1", "h9"]),
+            ..a.clone()
+        };
+        assert!(a.same(&since) && !a.same(&others) && !a.same(&cold));
         let names: Vec<String> = (1..=32).map(|n| format!("SYS-{n}")).collect();
         assert_eq!(
             command("set", &names, &"status=done".into()),

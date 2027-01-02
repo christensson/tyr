@@ -2982,6 +2982,7 @@ async fn the_icon_is_served_before_sign_in() {
         );
     }
     // Every address of the app: the app's page, or how to build it.
+    assert!(PLACEHOLDER.contains("<code>cargo xtask web</code>"));
     for path in ["/", "/p/x/browse"] {
         let page = blocking(move || http(port, "GET", path, &[], "")).await;
         assert_eq!(page.status, 200, "{path}");

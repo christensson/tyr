@@ -348,7 +348,8 @@ fn a_save_names_the_hash_it_was_typed_over() {
         save_args("id-1", Some("note"), "a=b", "h1"),
         json!({"item": "id-1", "fields": ["note=a=b"], "expected": "h1"})
     );
-    // The editor's own: the hash that a merge, too, moves on, and no other.
+    // The editor's own: the hash that a merge, too, moves on, as it is when Save is pressed;
+    // and the draft it sends is the one of then, not of when the answer comes.
     let edit = include_str!("../edit.rs");
     let save = &edit[edit.find("let do_save = move || {").unwrap()..];
     let save = &save[..save.find("write_text(").unwrap()];
@@ -357,13 +358,15 @@ fn a_save_names_the_hash_it_was_typed_over() {
         "            base.with_untracked(|base| save_args(&item2, f.as_deref(), &written, base))\n",
         "        });\n        "
     )));
+    assert_eq!(save.matches("base").count(), 3);
+    assert!(save.contains("drafts::mine(&p, &of)"));
     let merge = &edit[edit.find("merged.set(Some(m.theirs_lines));").unwrap()..];
     assert!(merge[..merge.find("Follow::Rebase").unwrap()].contains("base.set(r.hash.clone());"));
 }
 
 /// <tyr-item id="4a2a888c-1047-487c-bbc4-41575a267488" type="unittest">
-/// Nothing is offered to be written in a project served read-only, the opened one or another,
-/// nor before the server has said which it serves.
+/// A project served read-only does not count as writable, the opened one or another, nor does
+/// any before the server has said which it serves.
 /// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -375,6 +378,10 @@ fn a_project_served_read_only_is_not_written() {
         assert_eq!(may_write(Some(&p)), !readonly, "home: {home}");
     }
     assert!(!may_write(None));
+    let edit = include_str!("../edit.rs");
+    assert!(
+        edit.contains("pub fn writable() -> bool {\n    may_write(store().served().as_ref())\n}\n")
+    );
 }
 
 /// <tyr-item id="adc395e0-0cc3-4588-8093-35f5f9961f64" type="unittest">

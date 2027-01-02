@@ -436,12 +436,18 @@ pub(crate) mod tests {
 
     /// <tyr-item id="7aea7b66-bd93-489d-8147-fe6f2b4796e8" type="unittest">
     /// The core reaches version control only in its module `vcs`: no other file of it runs a
-    /// program or names the git backend.
+    /// program, names the type of the git backend or reads what git prints.
     /// <tyr-link type="verifies" target="b4120430-c8e9-4653-b507-1af81f6a7b01"></tyr-link>
     /// </tyr-item>
     #[test]
     fn version_control_only_through_its_trait() {
-        let of_git = ["Command", "command_outside_repository", "Git"];
+        let of_git = [
+            "Command",
+            "command_outside_repository",
+            "Git",
+            "parse_diff",
+            "parse_raw_log",
+        ];
         let (mut found, mut own) = (Vec::new(), 0);
         for (rel, text) in core_sources() {
             let code = code_only(&text);
