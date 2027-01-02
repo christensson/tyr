@@ -105,7 +105,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 
 /// <tyr-item id="9a0f3c52-6a2e-4d0e-b5b1-7c4e3a2d8f01" type="unittest">
 /// The server refuses a foreign `Host`, an API request without a session or token, a
-/// browser write from another origin or without a JSON body, and a login code used twice
+/// browser write from another origin or without a JSON body, the live connection for a page of
+/// another origin, and a login code used twice
 /// (a browser already logged in goes on to the page, never to another server's); a code gives an HttpOnly, SameSite=Strict cookie, with which the page's own requests
 /// run, and a bearer token works without a cookie.
 /// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
@@ -205,6 +206,17 @@ async fn local_security() {
     let c = cookie.clone();
     let r = blocking(move || http(port, "POST", ops, &[("Cookie", &c), json], "{}")).await;
     assert_eq!(r.status, 403, "no Origin and no Sec-Fetch-Site");
+    // The live connection tells of every change: no page of another site opens it. Without
+    // `Connection: Upgrade` the page's own gets past the guard, and no further.
+    for (from, status) in [("http://evil.example", 403), (origin.as_str(), 400)] {
+        let (c, o) = (cookie.clone(), from.to_string());
+        let r = blocking(move || {
+            let headers = [("Cookie", &*c), ("Origin", &*o), ("Upgrade", "websocket")];
+            http(port, "GET", "/api/v1/events", &headers, "")
+        })
+        .await;
+        assert_eq!(r.status, status, "{from}: {}", r.body);
+    }
     let (c, o) = (cookie.clone(), origin.clone());
     let r = blocking(move || {
         http(
@@ -275,18 +287,14 @@ async fn operations_over_http() {
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
     assert_eq!(v["revision"], first + 1);
-    // The library is served read-only.
+    // An external, which these options serve read-only.
     let r = post(
-        "/api/v1/projects/brake-customer-reqs/ops/set",
-        r#"{"item":"x","title":"y"}"#,
+        "/api/v1/projects/tyr%2Fbrake-customer-reqs/ops/set",
+        r#"{"item":"CUS-BRK-2","title":"Brake fast"}"#,
     )
     .await;
-    assert!(
-        r.status == 403 || r.status == 404,
-        "{} {}",
-        r.status,
-        r.body
-    );
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert!(r.body.contains("\"kind\":\"read-only\""), "{}", r.body);
 }
 
 /// <tyr-item id="b16f3c70-28da-4b1e-9d5f-c04a7e92b8d1" type="unittest">
@@ -1601,7 +1609,8 @@ async fn a_browser_accepts_no_gap() {
 /// <tyr-item id="5c3e8a14-7d2f-4b69-a0e1-6f9b2d4c8a37" type="unittest">
 /// The local sessions give every principal the access the project is served with; a
 /// principal the authenticator gives only read access is refused a write in a project
-/// served for writing, as read-only with its name, and may still read it.
+/// served for writing, as read-only with its name, and may still read it. The web API asks it
+/// for each write.
 /// <tyr-link type="verifies" target="15eeb3d8-6a62-4958-9e24-f6264a1ca612"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -1648,6 +1657,47 @@ async fn access_comes_from_the_authenticator() {
             .unwrap()
             .contains("Brake fast")
     );
+
+    // A write through the web API is refused where its authenticator says so.
+    struct Reading(LocalSession);
+    impl Authenticator for Reading {
+        fn by_cookie(&self, headers: &HeaderMap) -> Option<Principal> {
+            self.0.by_cookie(headers)
+        }
+        fn by_token(&self, token: &str) -> Option<Principal> {
+            self.0.by_token(token)
+        }
+        fn access(&self, who: &Principal, _: &hub::Project) -> Access {
+            match who.id.as_str() {
+                "reader" => Access::ReadOnly,
+                _ => Access::ReadWrite,
+            }
+        }
+    }
+    let app = App {
+        hub,
+        local: Arc::new(LocalSession::new(0)),
+        auth: Arc::new(Reading(local)),
+        mcp_auth: None,
+        hosts: Arc::default(),
+        port: 0,
+        mcp_url: None,
+        flags: Arc::default(),
+    };
+    for (who, status) in [
+        (reader, StatusCode::FORBIDDEN),
+        (Principal::local(), StatusCode::OK),
+    ] {
+        let r = run_op(
+            State(app.clone()),
+            Extension(who),
+            Extension(Browser(true)),
+            UrlPath(("_".into(), "set".into())),
+            r#"{"item":"SW-BRK-1","title":"Brake fast"}"#.into(),
+        )
+        .await;
+        assert_eq!(r.status(), status);
+    }
 }
 
 /// <tyr-item id="09f2558e-2a62-4a74-9a22-863fd067fe38" type="unittest">
@@ -2910,7 +2960,9 @@ async fn assets_are_compressed() {
 
 /// <tyr-item id="69cab424-7db4-419b-89f1-ee629812beb0" type="unittest">
 /// tyr's icon is served as SVG before signing in, with the app or without it (whose
-/// placeholder page names it too), also for a browser asking `/favicon.ico`.
+/// placeholder page names it too), also for a browser asking `/favicon.ico`. That page says how
+/// to build the app.
+/// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
 /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -2928,6 +2980,13 @@ async fn the_icon_is_served_before_sign_in() {
             include_str!("../../tyr-web/static/favicon.svg"),
             "{path}"
         );
+    }
+    // Every address of the app: the app's page, or how to build it.
+    for path in ["/", "/p/x/browse"] {
+        let page = blocking(move || http(port, "GET", path, &[], "")).await;
+        assert_eq!(page.status, 200, "{path}");
+        let says = page.body.contains("<code>cargo xtask web</code>");
+        assert_eq!(says, !has_web(), "{path}: {}", page.body);
     }
 }
 

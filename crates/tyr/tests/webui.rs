@@ -28,7 +28,8 @@ impl Drop for Running {
 }
 
 /// Start `tyr ARGS` in `dir` and read `n` lines of its standard output. The runtime
-/// directory is `runtime`, so registrations and tokens stay in the test's copy.
+/// directory is `runtime`, so registrations and tokens stay in the test's copy; what it
+/// writes to standard error is there in `stderr.txt`.
 /// The note of a tyr built without the browser app is not counted, and the rest of the
 /// output is read until the server stops: a write to a closed pipe would end it.
 fn start(dir: &Path, runtime: &Path, args: &[&str], n: usize) -> Running {
@@ -54,7 +55,7 @@ fn start_with(
         .env_remove("TYR_MCP_TOKEN")
         .env_remove("TYR_PROJECTS")
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(runtime.join("stderr.txt")).unwrap())
         .spawn()
         .unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
@@ -217,6 +218,36 @@ fn webui_serves_and_is_found_again() {
         s.child.wait().unwrap();
         assert!(!file.exists(), "{}", file.display());
     }
+}
+
+/// <tyr-item id="859bc001-ede2-4b33-8e5d-1a2bd57a4750" type="integrationtest">
+/// `tyr webui` serves on `webui.port` of tyr-config.yml, which it names where another program
+/// has that port, and `--port` goes before it.
+/// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_port_is_the_one_given_else_the_configured() {
+    let d = example();
+    // Held by this test, so that which port was asked for shows without a free one.
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = (held.local_addr().unwrap().port(), held);
+    let config = d.path().join(".no-user-config");
+    std::fs::create_dir_all(&config).unwrap();
+    let port = format!("webui:\n  port: {}\n", held.0);
+    std::fs::write(config.join("tyr-config.yml"), port).unwrap();
+    let started = |args: &[&str]| {
+        let runtime = tempfile::tempdir().unwrap();
+        let s = start(d.path(), runtime.path(), args, 1);
+        let said = std::fs::read_to_string(runtime.path().join("stderr.txt")).unwrap();
+        (s.lines.clone(), said)
+    };
+    let (lines, said) = started(&["webui", "--no-open", "--port", "0"]);
+    assert!(lines.len() == 1, "--port was not taken: {said}");
+    assert_ne!(port_of(&lines[0]), held.0);
+    let (lines, said) = started(&["webui", "--no-open"]);
+    assert!(lines.is_empty(), "{lines:?}");
+    let refused = format!("cannot listen on 127.0.0.1:{}:", held.0);
+    assert!(said.contains(&refused), "{said}");
 }
 
 // The other systems have one loopback address unless more are set up.

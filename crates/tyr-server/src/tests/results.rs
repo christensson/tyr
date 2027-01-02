@@ -673,6 +673,11 @@ async fn a_window_gets_its_own_files() {
     // An answer, but nothing kept: the window names others since, or is gone.
     let late = s.get("_", ask(two, 1, RUN)).await;
     assert_eq!(files(&late), [RUN]);
+    let all = s.hub.runs.all();
+    assert!(
+        all.iter().any(|r| r.named.args.paths == ["my run.log"]),
+        "the older question took the place of the newer"
+    );
     s.get("_", ask(one, 5, RUN)).await;
     assert_eq!(s.hub.runs.all().len(), 2);
     s.get("_", ask(two, 3, "  ")).await;
