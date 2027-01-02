@@ -478,8 +478,8 @@ fn merges_of_every_shape_are_answered() {
     named(&p, "S-2, S-3");
     assert_eq!(told(&p, "HEAD"), ["changed S-2 limit", "changed S-3 limit"]);
 
-    // One and two joined into each other, then each result once more: two starts.
-    // Each changed another part of S-1.
+    // `one` and `title`, which changed two parts of S-1, joined into each other, then each
+    // result once more: two starts.
     branch(&p, "title", "two", |p| set(p, &["S-1", "--title", "Slats"]));
     sure(&p, &["switch", "-q", "-c", "x", "one"]);
     sure(&p, &["merge", "-q", "--no-ff", "-m", "x", "title"]);

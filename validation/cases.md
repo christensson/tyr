@@ -1081,7 +1081,7 @@ Fault: In `run.log`, an event for `T-1` that names its type and says `passed` co
 
 Near miss: An event for `T-2` after the source.
 
-Expected: One `event-no-source` error at `run.log:1`; the event does not count, so `T-1` and with it `R-1` are `not_concluded`; `T-2` passes.
+Expected: One `event-no-source` error at `run.log:1`; the event counts as not concluded, so `T-1` and with it `R-1` are `not_concluded`; `T-2` passes.
 
 Malfunction it reveals: An event of an unknown run taken as evidence, or the events after a source reported.
 

@@ -587,6 +587,8 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
 /// `--errors`, which does not list the warning, and limited to a folder that the warning is not
 /// in. `coverage --strict` fails where every item counted has its link and one is left out.
 /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
+/// <tyr-link type="verifies" target="2afdc391-9ff5-41ed-8124-4e27388ff5e5"></tyr-link>
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
 /// </tyr-item>
 #[test]
 fn coverage_without_an_external_project() {

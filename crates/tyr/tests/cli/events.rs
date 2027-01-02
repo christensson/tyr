@@ -8,7 +8,7 @@ use super::*;
 /// of each requirement through `verifies` with the failing one first, and the counts;
 /// exit 0, and 1 with `--strict` since one fails; the same as JSON; the tests without a
 /// result counted, one that links to nothing named; a file with an event before any source
-/// exits 1 with `event-no-source`.
+/// exits 1 with `event-no-source` alone, and nothing is judged.
 /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
 /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
 /// </tyr-item>
@@ -99,7 +99,10 @@ fn events_of_the_example() {
     assert_eq!(r.code, 1, "{}", r.stdout);
     assert!(
         r.stdout
-            .contains("test-results/early.log:1:1: error[event-no-source]: "),
+            .contains("test-results/early.log:1:1: error[event-no-source]: ")
+            // Its type is not known either: no second error, and nothing judged.
+            && r.stdout.contains("failed: 1 event in 1 file; 1 error, 0 warnings")
+            && !r.stdout.contains("Test results"),
         "{}",
         r.stdout
     );

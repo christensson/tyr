@@ -667,7 +667,7 @@
     },
     {
       "case": "event-no-source",
-      "hash": "60b9ee076f8e08cf",
+      "hash": "ee32fe7476c0813f",
       "id": "94d90b11-7da4-4ac0-83d2-0b6dbe38d72d",
       "title": "An event before any source is an error",
       "verifies": [
@@ -5358,7 +5358,7 @@
         "external-unavailable",
         "external-unavailable-required"
       ],
-      "hash": "422be6e4aac1a446",
+      "hash": "e46642e73779a53f",
       "id": "ff826de4-29e9-4d40-833f-e30b578626fb",
       "key": "SW-PROJ-10",
       "title": "Coverage without an external project",

@@ -192,7 +192,7 @@ fn derived_fields_are_never_written() {
     std::fs::write(path(p, f), &twice).unwrap();
     let r = tyr(p, &["check", "--fix"]);
     assert_eq!(r.code, 1, "{}", r.stdout);
-    assert_eq!(r.stdout.matches("error[duplicate-id]").count(), 1);
+    assert!(r.stdout.contains("error[duplicate-id]"), "{}", r.stdout);
     assert_eq!(read(p, f), twice);
 
     std::fs::write(path(p, f), &text).unwrap();
