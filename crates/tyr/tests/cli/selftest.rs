@@ -203,22 +203,27 @@ fn self_test_passes_on_this_binary() {
 
 /// <tyr-item id="c259d05c-13f6-42fc-a111-41b836ec37f4" type="integrationtest">
 /// `tyr self-test --work DIR` refuses a directory inside a git work tree, where a case
-/// with version control would read that repository's history, naming `--work`.
+/// with version control would read that repository's history, in a project and below a
+/// `tyr-projects.yml`, naming what it is below and `--work`, and leaves nothing there.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// </tyr-item>
 #[test]
 fn self_test_refuses_a_work_tree() {
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    std::fs::create_dir(dir.join(".git")).unwrap();
-    let r = tyr(&dir, &["self-test", "--work", "inside"]);
-    assert_eq!(r.code, 2, "{}", r.stdout);
-    assert!(
-        r.stderr.contains("`tyr self-test --work DIR`"),
-        "{}",
-        r.stderr
-    );
-    assert!(r.stderr.contains(".git"), "{}", r.stderr);
+    for name in [".git", "tyr-model.yaml", "tyr-projects.yml"] {
+        let t = tempfile::tempdir().unwrap();
+        let dir = real_path(t.path());
+        match name {
+            ".git" => std::fs::create_dir(dir.join(name)).unwrap(),
+            _ => std::fs::write(dir.join(name), "").unwrap(),
+        }
+        let r = tyr(&dir, &["self-test", "--work", "inside"]);
+        assert_eq!(r.code, 2, "{name}: {}", r.stdout);
+        let way_out = "`tyr self-test --work DIR`";
+        assert!(r.stderr.contains(way_out), "{}", r.stderr);
+        assert!(r.stderr.contains(name), "{}", r.stderr);
+        let left = std::fs::read_dir(dir.join("inside")).unwrap().count();
+        assert_eq!(left, 0, "{name}");
+    }
 }
 
 /// Why a case that needs git is not run where there is none.
@@ -528,110 +533,4 @@ fn self_test_fails_nothing_without_git() {
     let listed = listed.split_once(". ").unwrap().0;
     let listed: Vec<&str> = listed.split(", ").flat_map(|k| k.split(" and ")).collect();
     assert_eq!(listed, verdicts);
-}
-
-/// <tyr-item id="d1cbd2b0-9f75-4550-963b-93898064c2b7" type="integrationtest" runs_on="linux, macos">
-/// With a git that fails, `tyr self-test` passes, and says in its last lines and at the top of
-/// what it prints and of the Markdown report how many requirements were not tested, for the
-/// real reason, and which; the JSON holds the same. Without git its JSON names the same
-/// requirements, and that git is missing. With git it says nothing of the kind
-/// (`self_test_passes_on_this_binary`).
-/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
-/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
-/// </tyr-item>
-#[cfg(unix)]
-#[test]
-fn self_test_says_what_it_did_not_test() {
-    use std::os::unix::fs::PermissionsExt;
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    std::fs::create_dir(dir.join("bin")).unwrap();
-    let path = dir.join("bin").to_string_lossy().into_owned();
-    let env = [("PATH", path.as_str())];
-    let said = |args: &[&str], why: &str| {
-        let r = tyr_env(&dir, args, &env);
-        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
-        let start = "# tyr self-test report\n\n**Passed, but ";
-        let top = r.stdout.strip_prefix(start).expect(&r.stdout);
-        let (n, rest) = top.split_once(' ').unwrap();
-        let rest = (rest.strip_prefix(&format!(
-            "requirements not tested: {why}.**\n\n- Not tested: "
-        )))
-        .expect(&r.stdout);
-        let keys = rest.lines().next().unwrap().to_string();
-        assert_eq!(keys.split(", ").count(), n.parse::<usize>().unwrap());
-        let end = format!("\npassed, but {n} requirements not tested: {why}\nnot tested: {keys}\n");
-        assert!(r.stdout.ends_with(&end), "{}", r.stdout);
-        keys
-    };
-    // Without git: the run that other tests read, whose JSON holds what was not tested. Its
-    // last lines are those of the run below, but for the reason.
-    let missing = &team_run().results["not_tested"];
-    assert_eq!(missing[0]["reason"], NO_GIT);
-    let keys: Vec<&str> = (missing[0]["requirements"].as_array().unwrap().iter())
-        .map(|k| k.as_str().unwrap())
-        .collect();
-    let keys = keys.join(", ");
-    // One that is there and fails.
-    let git = dir.join("bin/git");
-    std::fs::write(&git, "#!/bin/sh\necho 'git: no license' >&2\nexit 69\n").unwrap();
-    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let why = "git fails (`git --version`): git: no license";
-    assert_eq!(said(&["self-test", "--out", "reports"], why), keys);
-    for e in std::fs::read_dir(dir.join("reports")).unwrap() {
-        let name = e.unwrap().file_name().to_string_lossy().into_owned();
-        let text = read(&dir, &format!("reports/{name}"));
-        if name.ends_with(".md") {
-            assert!(
-                text.starts_with("# tyr self-test report\n\n**Passed, but "),
-                "{text}"
-            );
-            continue;
-        }
-        let v: Value = serde_json::from_str(&text).unwrap();
-        let keys: Vec<&str> = keys.split(", ").collect();
-        let want = json!([{"reason": why, "requirements": keys}]);
-        assert_eq!(v["results"]["not_tested"], want);
-        assert_eq!(v["results"]["verdict"], "pass");
-    }
-}
-
-/// <tyr-item id="9b05ff26-8c49-44c9-bd13-263bfbd98e0e" type="integrationtest">
-/// `tyr self-test --out FILE.html` with a team's case that fails ends with exit status 1 and prints
-/// the head of its report and where the page is, which it writes over an earlier page of tyr's: the
-/// page says that the run and the case failed and what differed, and which case passed.
-/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
-/// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
-/// </tyr-item>
-#[test]
-fn self_test_writes_a_page() {
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    for name in ["good", "wrong"] {
-        let case = dir.join("acc").join(name);
-        copy_dir(&tyrs_cases().join("fingerprint-differs"), &case);
-    }
-    let expected = dir.join("acc").join("wrong").join("expected.json");
-    let text = std::fs::read_to_string(&expected).unwrap();
-    std::fs::write(&expected, wrong_line(&text)).unwrap();
-    let d = example();
-    let earlier = tyr(d.path(), &["report", "--format", "html"]).stdout;
-    std::fs::write(dir.join("r.html"), earlier).unwrap();
-    let r = tyr(&dir, &["self-test", "--cases", "acc", "--out", "r.html"]);
-    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("**Verdict: FAIL.** "), "{}", r.stdout);
-    assert!(r.stdout.contains("\nwritten: r.html\n"), "{}", r.stdout);
-    assert!(!r.stdout.contains("<html"), "{}", r.stdout);
-    let page = read(&dir, "r.html");
-    for part in [
-        "<h1>tyr self-test report</h1>",
-        "<b class=\"err\">FAIL</b>",
-        "<h3><code>good</code>: <b class=\"ok\">pass</b></h3>",
-        "<h3><code>wrong</code>: <b class=\"err\">fail</b></h3>",
-        "<del>-       &quot;line&quot;: 1",
-        "<h3><code>coverage-any-of</code>: <b class=\"ok\">pass</b></h3>",
-    ] {
-        assert!(page.contains(part), "{part} in\n{page}");
-    }
-    assert!(page.ends_with("</html>\n"));
 }

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::{
     Case, Env, built::NOT_RUN, commands, differences, normalised, pinned, report_command, roots,
+    wrong_status,
 };
 
 /// The start of a change case's name.
@@ -37,7 +38,12 @@ pub(super) fn has_history(case: &Case) -> bool {
 /// and dates every time. A git that is not there, or whose `git --version` fails, is no fault
 /// of tyr: the case is not run ([`NOT_RUN`]) then, for the reason git gives.
 pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let o = tyr_core::vcs::command_outside_repository("git")
+    git_of(Path::new("git"), dir, args)
+}
+
+/// [`git`] with the program `git`.
+pub(super) fn git_of(git: &Path, dir: &Path, args: &[&str]) -> Result<String> {
+    let o = tyr_core::vcs::command_outside_repository(git)
         .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
         .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
         .args(args)
@@ -62,7 +68,7 @@ pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
             };
             return Err(anyhow!("{NOT_RUN}git fails (`git --version`): {said}"));
         }
-        git(dir, &["--version"])?;
+        git_of(git, dir, &["--version"])?;
         return Err(anyhow!("git {}: {said}", args.join(" ")));
     }
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -166,9 +172,7 @@ pub(super) fn run(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Va
         } else {
             0
         };
-        if out.code != want {
-            wrong.push(format!("{name}: exit status {}, expected {want}", out.code));
-        }
+        wrong.extend(wrong_status(name, out.code, want));
         got.insert(name.to_string(), out.value);
         codes.push(out.code);
     }
@@ -200,9 +204,7 @@ fn run_review(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<Str
     let want = i32::from(waiting && args.iter().any(|a| a == "--strict"));
     let got = json!({"review": out.value});
     let mut wrong = differences(&wanted, &got);
-    if out.code != want {
-        wrong.push(format!("review: exit status {}, expected {want}", out.code));
-    }
+    wrong.extend(wrong_status("review", out.code, want));
     Ok((wrong, json!({"reports": got, "codes": [out.code]})))
 }
 
@@ -250,9 +252,7 @@ fn run_events(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<Str
             "events" if wanted["events"]["ok"] == false => 1,
             _ => 0,
         };
-        if out.code != want {
-            wrong.push(format!("{name}: exit status {}, expected {want}", out.code));
-        }
+        wrong.extend(wrong_status(name, out.code, want));
         got.insert(name.to_string(), out.value);
         codes.push(out.code);
     }

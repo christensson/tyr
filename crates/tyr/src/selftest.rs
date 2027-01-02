@@ -745,6 +745,11 @@ fn line_diff(want: &str, got: &str) -> String {
     out
 }
 
+/// What is wrong with the exit status `have` of the command `name`, if it is not `want`.
+fn wrong_status(name: &str, have: i32, want: i32) -> Option<String> {
+    (have != want).then(|| format!("{name}: exit status {have}, expected {want}"))
+}
+
 /// One run of a case: its directory, what differs from its expected reports and exit
 /// statuses, and the reports as given (compared with those of the other run).
 fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> {
@@ -773,9 +778,7 @@ fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> 
         names.push("report");
     }
     for ((name, have), want) in names.iter().zip(&codes).zip(&wanted) {
-        if have != want {
-            wrong.push(format!("{name}: exit status {have}, expected {want}"));
-        }
+        wrong.extend(wrong_status(name, *have, *want));
     }
     // The codes its `codes` names must be among those the check gives, or `events`.
     let given: Vec<&str> = (got["check"]["diagnostics"].as_array().into_iter().flatten())
@@ -803,9 +806,7 @@ fn fixed_by_check(code: &str) -> bool {
     (tyr_core::diagnostic::FIXED_BY_CHECK.iter()).any(|c| c.as_str() == code)
 }
 
-/// What `check --fix` got wrong on a copy of the case: a code it was to fix still
-/// reported, a diagnostic of another code added or taken away, or a second `--fix`
-/// changing more.
+/// What `check --fix` got wrong on a copy of the case ([`wrong_fix`]).
 fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     case.lay_out(dir)?;
@@ -816,15 +817,6 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     if check[1..].iter().any(|a| !a.starts_with('-')) && dir.join(list).is_file() {
         fix.push(list.into());
     }
-    // Code and message, without the place: a fix that rewrites a tag moves lines.
-    let others = |v: &Value| {
-        let mut list: Vec<String> = (v["diagnostics"].as_array().into_iter().flatten())
-            .filter(|d| !d["code"].as_str().is_some_and(fixed_by_check))
-            .map(|d| format!("{} {}", d["code"], d["message"]))
-            .collect();
-        list.sort();
-        list
-    };
     let roots = roots(dir);
     let run = |args: &[String]| -> Result<Value> {
         let mut v = env.run(dir, args)?.value;
@@ -834,6 +826,23 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     let before = run(check)?;
     run(&fix)?;
     let after = run(check)?;
+    let again = run(&fix)?;
+    Ok(wrong_fix(&before, &after, &again))
+}
+
+/// What is wrong with a `check --fix`, from the check `before` and `after` it and what a second
+/// `--fix` gave (`again`): a code it was to fix still reported, a diagnostic of another code
+/// added or taken away, or the second `--fix` changing more.
+fn wrong_fix(before: &Value, after: &Value, again: &Value) -> Vec<String> {
+    // Code and message, without the place: a fix that rewrites a tag moves lines.
+    let others = |v: &Value| {
+        let mut list: Vec<String> = (v["diagnostics"].as_array().into_iter().flatten())
+            .filter(|d| !d["code"].as_str().is_some_and(fixed_by_check))
+            .map(|d| format!("{} {}", d["code"], d["message"]))
+            .collect();
+        list.sort();
+        list
+    };
     let mut wrong = Vec::new();
     for d in (after["diagnostics"].as_array().into_iter().flatten())
         .filter(|d| d["code"].as_str().is_some_and(fixed_by_check))
@@ -844,21 +853,20 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
             d["code"], d["message"]
         ));
     }
-    if others(&before) != others(&after) {
+    if others(before) != others(after) {
         wrong.push(format!(
             "check --fix: other diagnostics changed: {:?} became {:?}",
-            others(&before),
-            others(&after)
+            others(before),
+            others(after)
         ));
     }
-    let again = run(&fix)?;
     let more = again["fixed"].as_array().map_or(0, Vec::len);
     if more > 0 {
         wrong.push(format!(
             "check --fix: a second --fix changed {more} more files"
         ));
     }
-    Ok(wrong)
+    wrong
 }
 
 /// Whether the run found the control's one wrong line, and nothing else: its
@@ -1488,9 +1496,24 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
         std::fs::write(file, events::text(&report, &index))
             .with_context(|| format!("cannot write {}", file.display()))?;
     }
-    let markdown = file::clean(&report::markdown(&report));
-    let json = out_file::json(&report)?;
-    let page = || file::sealed(&file::clean(&report::page(&report)));
+    crate::out(&written(&report, file, options.out.as_deref(), format)?)?;
+    Ok(match passed {
+        true => std::process::ExitCode::SUCCESS,
+        false => std::process::ExitCode::from(1),
+    })
+}
+
+/// Write `report` to `file`, or else to the folder `out`, where one is given, and give what is
+/// printed in `format`.
+fn written(
+    report: &Report,
+    file: Option<OutFile>,
+    out: Option<&Path>,
+    format: Format,
+) -> Result<String> {
+    let markdown = file::clean(&report::markdown(report));
+    let json = out_file::json(report)?;
+    let page = || file::sealed(&file::clean(&report::page(report)));
     let mut printed = match format {
         Format::Json => json.clone(),
         Format::Text => markdown.clone(),
@@ -1507,9 +1530,9 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
             Format::Html => file.write(&page())?,
         }
         if text {
-            printed = format!("{}\n{}", report::head(&report), file.written());
+            printed = format!("{}\n{}", report::head(report), file.written());
         }
-    } else if let Some(dir) = &options.out {
+    } else if let Some(dir) = out {
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         let base = format!("tyr-self-test-{}-{TARGET}", report.results.tyr);
         let md = dir.join(format!("{base}.md"));
@@ -1517,7 +1540,7 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
         std::fs::write(&md, &markdown).with_context(|| format!("cannot write {}", md.display()))?;
         std::fs::write(&js, &json).with_context(|| format!("cannot write {}", js.display()))?;
         if text {
-            printed = report::head(&report);
+            printed = report::head(report);
             printed += &format!("\nwritten: {}\n         {}\n", md.display(), js.display());
         }
     }
@@ -1527,11 +1550,7 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
             printed += &format!("\n{note}\n");
         }
     }
-    crate::out(&printed)?;
-    Ok(match passed {
-        true => std::process::ExitCode::SUCCESS,
-        false => std::process::ExitCode::from(1),
-    })
+    Ok(printed)
 }
 
 #[cfg(test)]

@@ -2,6 +2,32 @@
 
 use super::*;
 
+/// The control as it must be found.
+fn control() -> Control {
+    Control {
+        noticed: true,
+        differences: vec!["check:\n- 10\n+ 9\n".into()],
+    }
+}
+
+/// The report of a run that found `results`.
+fn report(results: Results) -> Report {
+    Report {
+        results_sha256: digest(&results),
+        results,
+        run: Run {
+            date: utc(0),
+            seconds: 1.5,
+            binary: "/usr/bin/tyr".into(),
+            work: "/tmp/w".into(),
+            system: "linux x86_64".into(),
+            system_version: None,
+            processes: 10,
+            team_cases: None,
+        },
+    }
+}
+
 /// <tyr-item id="503b8ce4-1273-483e-a42d-39c785a8fd9b" type="unittest">
 /// The comparison of the self-test: reports equal but for the order of their keys
 /// agree; a report with one line changed differs in that report only, its lines shown
@@ -135,10 +161,6 @@ fn the_report_names_what_ran() {
     assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
     assert_eq!(utc(1_797_157_443), "2026-12-13T10:24:03Z");
     let index: Index = serde_json::from_str(embedded::INDEX).unwrap();
-    let control = || Control {
-        noticed: true,
-        differences: vec!["check:\n- 10\n+ 9\n".into()],
-    };
     let found = |verdict_wrong: bool| -> Vec<Found> {
         let mut found = Vec::new();
         for c in index.cases.iter().filter(|c| c.case != EVERY_CASE) {
@@ -242,20 +264,6 @@ fn the_report_names_what_ran() {
             Vec::new()
         ))
     );
-    let report = |results| Report {
-        results_sha256: digest(&results),
-        results,
-        run: Run {
-            date: utc(0),
-            seconds: 1.5,
-            binary: "/usr/bin/tyr".into(),
-            work: "/tmp/w".into(),
-            system: "linux x86_64".into(),
-            system_version: None,
-            processes: 10,
-            team_cases: None,
-        },
-    };
     let md = report::markdown(&report(skipping));
     assert!(md.contains("**Verdict: PASS.**"), "{md}");
     let start = format!(
@@ -300,4 +308,318 @@ fn the_report_names_what_ran() {
         )),
         "{md}"
     );
+}
+
+/// <tyr-item id="461626cb-718c-48fb-bddb-9ca95a90a5f2" type="unittest">
+/// A case passes only where both its runs gave the same reports and exit statuses and the first
+/// found nothing wrong: a second run with another report or another exit status, or that could
+/// not be made, fails the case, what differs named, and with it each requirement it verifies and
+/// the verdict; so does a first run that found something wrong or could not be made. A case that
+/// the system cannot build is not run, for its reason.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[test]
+fn two_runs_that_differ_fail_a_case() {
+    let gave = |items: u64, code: i32| -> Ran {
+        let reports = json!({"info": {"items": items}});
+        Ok((Vec::new(), json!({"reports": reports, "codes": [0, code]})))
+    };
+    let failed = |why: &str| -> Ran { Err(why.to_string()) };
+    let wrong = |what: &str| gave(3, 0).map(|(_, v)| (vec![what.to_string()], v));
+    assert_eq!(
+        verdict_of(&[gave(3, 0), gave(3, 0)]),
+        ("pass", None, Vec::new())
+    );
+    for (first, second, want) in [
+        // The reports alone, and the exit statuses alone.
+        (
+            gave(3, 0),
+            gave(4, 0),
+            vec![
+                "the second run gave other reports:\n",
+                "+       \"items\": 4\n",
+            ],
+        ),
+        (
+            gave(3, 0),
+            gave(3, 1),
+            vec!["the second run gave other reports:\n", "+     1\n"],
+        ),
+        (gave(3, 0), failed("no room"), vec!["run 2: no room"]),
+        (failed("no room"), gave(3, 0), vec!["run 1: no room"]),
+        (wrong("check: 1"), gave(3, 0), vec!["check: 1"]),
+    ] {
+        let (verdict, reason, differences) = verdict_of(&[first, second]);
+        assert_eq!((verdict, reason), ("fail", None), "{differences:?}");
+        assert_eq!(differences.len(), 1, "{differences:?}");
+        for part in want {
+            assert!(differences[0].contains(part), "{part} in {differences:?}");
+        }
+    }
+    let not_run = || failed(&format!("{}no links", built::NOT_RUN));
+    assert_eq!(
+        verdict_of(&[not_run(), not_run()]),
+        ("not run", Some("no links".to_string()), Vec::new())
+    );
+
+    // One such case of the whole run fails it.
+    let index: Index = serde_json::from_str(embedded::INDEX).unwrap();
+    let verdicts = |second: u64| {
+        let mut found = Vec::new();
+        for c in index.cases.iter().filter(|c| c.case != EVERY_CASE) {
+            let second = if c.case == "coverage-any-of" {
+                second
+            } else {
+                3
+            };
+            found.push((c.case.clone(), 1, gave(3, 0)));
+            found.push((c.case.clone(), 2, gave(second, 0)));
+        }
+        let results = results(&index, b"tyr", control(), found, Vec::new());
+        let failed = (results.uses.iter().flat_map(|u| &u.requirements))
+            .filter(|r| r.cases.iter().any(|c| c == "coverage-any-of"))
+            .map(|r| r.verdict.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        (results.verdict, results.failed, Vec::from_iter(failed))
+    };
+    assert_eq!(verdicts(3), ("pass".into(), 0, vec!["pass".into()]));
+    assert_eq!(verdicts(4), ("fail".into(), 1, vec!["fail".into()]));
+}
+
+/// <tyr-item id="adae07fe-a227-450d-bd35-a6e251e40301" type="unittest">
+/// An exit status other than the expected one is wrong, a lower one as a higher one, and is named
+/// with its command and both numbers; the expected one is not.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[test]
+fn any_other_exit_status_is_wrong() {
+    // -1 is a command that a signal ended.
+    for have in [-1, 0, 1, 2] {
+        for want in [0, 1, 2] {
+            let said = format!("check: exit status {have}, expected {want}");
+            let wrong = (have != want).then_some(said);
+            assert_eq!(wrong_status("check", have, want), wrong);
+        }
+    }
+}
+
+/// <tyr-item id="7a5a6915-4e00-4542-b55c-07d6f6561c70" type="unittest">
+/// A `check --fix` is right where it took away what it fixes, but for a finding that says what the
+/// user is to do first, left the other diagnostics, wherever they stand now, and left nothing for a
+/// second one. It is wrong, and what is wrong named, where a code it fixes is still reported, where
+/// another diagnostic went, came or reads otherwise, and where the second one changed a file.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_fix_that_leaves_or_changes_more_is_wrong() {
+    let fixed = tyr_core::diagnostic::FIXED_BY_CHECK[0].as_str();
+    let found = |list: &[(&str, &str, u32)]| {
+        let list: Vec<Value> = (list.iter())
+            .map(|(code, message, line)| json!({"code": code, "message": message, "line": line}))
+            .collect();
+        json!({"diagnostics": list})
+    };
+    let (mine, other) = ((fixed, "an item", 3), ("broken-link", "no item", 9));
+    let before = found(&[mine, other]);
+    let (none, one) = (json!({"fixed": []}), json!({"fixed": ["a.md"]}));
+    let moved = found(&[("broken-link", "no item", 12)]);
+    assert!(wrong_fix(&before, &moved, &none).is_empty());
+    let left = (fixed, "two items have it: settle that first", 3);
+    assert!(tyr_core::diagnostic::left_to_the_user(left.1));
+    assert!(wrong_fix(&before, &found(&[left, other]), &none).is_empty());
+    let changed = "check --fix: other diagnostics changed: ";
+    for (after, again, want) in [
+        (
+            before.clone(),
+            &none,
+            format!("check --fix: \"{fixed}\" is still reported: \"an item\""),
+        ),
+        (found(&[]), &none, changed.to_string()),
+        (
+            found(&[other, ("broken-link", "no file", 1)]),
+            &none,
+            changed.to_string(),
+        ),
+        (
+            found(&[("broken-link", "no file", 9)]),
+            &none,
+            changed.to_string(),
+        ),
+        (
+            moved.clone(),
+            &one,
+            "check --fix: a second --fix changed 1 more files".to_string(),
+        ),
+    ] {
+        let wrong = wrong_fix(&before, &after, again);
+        assert!(
+            matches!(&wrong[..], [w] if w.starts_with(&want)),
+            "{want}: {wrong:?}"
+        );
+    }
+}
+
+/// <tyr-item id="dbcb3cc7-c68e-4f3f-8792-11025bf58906" type="unittest" runs_on="linux, macos">
+/// A git that is there and fails at `git --version` makes a case not run, whatever command it was
+/// asked first, for the reason git gives, or its exit status where it gives none; one whose
+/// `git --version` works and a later command fails makes the case fail, naming the command. A git
+/// that is not there is that reason.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn only_a_git_that_fails_at_all_is_a_reason() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    // Written by another process: a program that this one holds open for writing cannot be
+    // started, and a child that another test starts meanwhile would hold it too.
+    let program = |name: &str, body: &str| {
+        let made = Command::new("sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+            ])
+            .args(["sh", name, body])
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        dir.join(name)
+    };
+    let said = |git: &Path, args: &[&str]| {
+        let e = change::git_of(git, dir, args).unwrap_err();
+        verdict_of(&[Err(format!("{e:#}")), Err(format!("{e:#}"))])
+    };
+    let not_run = |why: &str| ("not run", Some(why.to_string()), Vec::new());
+    let unlicensed = program("unlicensed", "echo 'git: no license' >&2; exit 69");
+    let silent = program("silent", "exit 69");
+    for args in [&["--version"][..], &["init", "-q"]] {
+        let why = "git fails (`git --version`): git: no license";
+        assert_eq!(said(&unlicensed, args), not_run(why));
+        let why = "git fails (`git --version`): exit status: 69";
+        assert_eq!(said(&silent, args), not_run(why));
+        let why = "git is not installed, or not on PATH";
+        assert_eq!(said(&dir.join("none"), args), not_run(why));
+    }
+    let full = program(
+        "full",
+        "case \" $* \" in *' --version '*) exit 0;; esac; echo 'disk full' >&2; exit 128",
+    );
+    assert_eq!(change::git_of(&full, dir, &["--version"]).unwrap(), "");
+    let (verdict, reason, differences) = said(&full, &["commit", "-qm", "base"]);
+    assert_eq!((verdict, reason), ("fail", None));
+    assert_eq!(differences[0], "run 1: git commit -qm base: disk full");
+}
+
+/// <tyr-item id="42f36e66-7c77-4bce-a13d-01caf983d267" type="unittest">
+/// A finished self-test is written and told: with `--out FILE.html` its page is written, also over an
+/// earlier page of tyr's, and what is printed is the report's head and where the page is; the page
+/// says that the run and the case failed and what differed, and which case passed. With `--out`
+/// and a folder it is written as Markdown and JSON. A run that passed and left
+/// requirements untested says in its last lines and at the top of what it prints and of the
+/// Markdown how many, for what reason and which, and the JSON holds the same; one that tested
+/// all says nothing of the kind.
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_finished_run_is_written_and_told() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    let index: Index = serde_json::from_str(embedded::INDEX).unwrap();
+    let why = "git fails (`git --version`): git: no license";
+    let run = |without_git: bool, team: Vec<CaseResult>| {
+        let mut found: Vec<Found> = Vec::new();
+        for c in index.cases.iter().filter(|c| c.case != EVERY_CASE) {
+            for run in [1, 2] {
+                let gave = match without_git && c.case.starts_with("report-change-") {
+                    true => Err(format!("{}{why}", built::NOT_RUN)),
+                    false => Ok((Vec::new(), json!({}))),
+                };
+                found.push((c.case.clone(), run, gave));
+            }
+        }
+        report(results(&index, b"tyr", control(), found, team))
+    };
+
+    // A page, and over it the page of a run that failed.
+    let page = |report: &Report| {
+        let file = OutFile::new(Path::new("r.html"), dir, None).unwrap();
+        let printed = written(report, Some(file), None, Format::Text).unwrap();
+        (
+            printed,
+            std::fs::read_to_string(dir.join("r.html")).unwrap(),
+        )
+    };
+    let (printed, earlier) = page(&run(false, Vec::new()));
+    assert!(printed.contains("**Verdict: PASS.**"), "{printed}");
+    assert!(printed.ends_with("\nwritten: r.html\n"), "{printed}");
+    assert!(!printed.contains("not tested"), "{printed}");
+    assert!(earlier.contains("<b class=\"ok\">PASS</b>"), "{earlier}");
+    let team = |name: &str, verdict: &str, differences: &[&str]| CaseResult {
+        case: name.into(),
+        title: String::new(),
+        verifies: Vec::new(),
+        verdict: verdict.into(),
+        reason: None,
+        differences: differences.iter().map(|d| d.to_string()).collect(),
+        expects_error: false,
+    };
+    let differs = "check:\n  …\n-       \"line\": 15,\n+       \"line\": 5,\n";
+    let (printed, page) = page(&run(
+        false,
+        vec![team("good", "pass", &[]), team("wrong", "fail", &[differs])],
+    ));
+    assert!(printed.starts_with("# tyr self-test report\n"), "{printed}");
+    assert!(printed.contains("**Verdict: FAIL.** "), "{printed}");
+    assert!(printed.ends_with("\nwritten: r.html\n"), "{printed}");
+    for part in ["<html", "## Cases"] {
+        assert!(!printed.contains(part), "{printed}");
+    }
+    for part in [
+        "<h1>tyr self-test report</h1>",
+        "<b class=\"err\">FAIL</b>",
+        "<h3><code>good</code>: <b class=\"ok\">pass</b></h3>",
+        "<h3><code>wrong</code>: <b class=\"err\">fail</b></h3>",
+        "<del>-       &quot;line&quot;: 15",
+        "<h3><code>coverage-any-of</code>: <b class=\"ok\">pass</b></h3>",
+    ] {
+        assert!(page.contains(part), "{part} in\n{page}");
+    }
+    assert!(page.starts_with("<!DOCTYPE html>\n") && page.ends_with("</html>\n"));
+
+    // Into a folder, where git fails.
+    let untested = run(true, Vec::new());
+    let keys = untested.results.not_tested[0].requirements.clone();
+    let (n, list) = (keys.len(), keys.join(", "));
+    assert!(n > 1, "{list}");
+    let out = dir.join("reports");
+    let printed = written(&untested, None, Some(&out), Format::Text).unwrap();
+    let start = format!(
+        "# tyr self-test report\n\n**Passed, but {n} requirements not tested: {why}.**\n\n\
+         - Not tested: {list}\n"
+    );
+    assert!(printed.starts_with(&start), "{printed}");
+    let end = format!("\npassed, but {n} requirements not tested: {why}\nnot tested: {list}\n");
+    assert!(printed.ends_with(&end), "{printed}");
+    assert!(!printed.contains("## Cases"), "{printed}");
+    let base = format!("tyr-self-test-{}-{TARGET}", env!("CARGO_PKG_VERSION"));
+    let (md, js) = (
+        out.join(format!("{base}.md")),
+        out.join(format!("{base}.json")),
+    );
+    let places = format!("\nwritten: {}\n         {}\n", md.display(), js.display());
+    assert!(printed.contains(&places), "{printed}");
+    let text = std::fs::read_to_string(md).unwrap();
+    assert!(text.starts_with(&start), "{text}");
+    assert!(text.contains("\n## Cases\n"), "{text}");
+    let text = std::fs::read_to_string(js).unwrap();
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["results"]["verdict"], "pass");
+    let want = json!([{"reason": why, "requirements": keys}]);
+    assert_eq!(json["results"]["not_tested"], want);
+    // Printed whole where no file is asked for, the note last.
+    let printed = written(&untested, None, None, Format::Text).unwrap();
+    assert!(printed.starts_with(&start) && printed.contains("\n## Cases\n"));
+    assert!(printed.ends_with(&end), "{printed}");
 }
