@@ -64,6 +64,9 @@ impl Ordered {
     fn rewrite(&mut self, e: &mut IdedExpr, bound: &mut Bound, fields: Fields, others: &[Fields]) {
         let list: Option<Vec<String>> = compared(e, bound).and_then(|sides| {
             let places = || sides.iter().flat_map(|s| &s.places);
+            if hidden(&sides, fields).is_some() {
+                return Some(Vec::new());
+            }
             let lists = lists(places().filter_map(|p| fields.of(p)));
             match lists.as_slice() {
                 [one] => Some(one.to_vec()),
@@ -133,6 +136,12 @@ struct Side {
     more: bool,
     /// It is `null`, which has no place.
     null: bool,
+    /// One of them, by a condition (`? :`).
+    chosen: bool,
+    /// Fields read in a way that is not followed (`{"a": asil}.a`).
+    hidden: Vec<Place>,
+    /// It reads a field whose name is computed (`fields[x]`).
+    unnamed: bool,
 }
 
 /// The sides of `e`, if it compares by order.
@@ -166,7 +175,7 @@ fn read(e: &IdedExpr, bound: &Bound, elements: bool, out: &mut Side) {
     if let Expr::Ident(n) = &e.expr {
         match bound.iter().rev().find(|(b, _)| b == n) {
             // The list a macro builds holds what its steps add.
-            Some(_) if elements => {}
+            Some((_, p)) if elements && p.is_empty() => {}
             Some((_, p)) if !p.is_empty() => out.places.extend(p.iter().cloned()),
             Some(_) => out.more = true,
             // A field may have the name of a variable (`title`).
@@ -186,6 +195,7 @@ fn read(e: &IdedExpr, bound: &Bound, elements: bool, out: &mut Side) {
     match &e.expr {
         Expr::Call(c) => match (c.func_name.as_str(), &c.target, c.args.as_slice()) {
             (operators::CONDITIONAL, None, [_, a, b]) => {
+                out.chosen = true;
                 read(a, bound, elements, out);
                 read(b, bound, elements, out);
             }
@@ -194,8 +204,10 @@ fn read(e: &IdedExpr, bound: &Bound, elements: bool, out: &mut Side) {
                 read(b, bound, true, out);
             }
             (operators::INDEX | operators::OPT_INDEX, None, [list, at]) if text(at).is_none() => {
-                // `fields[x]`: which field is not known.
-                read(list, bound, true, out);
+                match of_fields(list, bound) {
+                    true => out.unnamed = true,
+                    false => read(list, bound, true, out),
+                }
             }
             // `fields.?asil`, `fields[?"asil"]`.
             (operators::OPT_SELECT | operators::OPT_INDEX, None, [of, name]) => {
@@ -209,17 +221,26 @@ fn read(e: &IdedExpr, bound: &Bound, elements: bool, out: &mut Side) {
                 };
                 match place(&plain, bound) {
                     Some(p) => out.places.push(p),
-                    None => out.more = true,
+                    None => hide(e, bound, out),
                 }
+            }
+            // These give the value itself.
+            ("dyn" | "string", None, [of]) | ("of", Some(_), [of]) | ("optional.of", _, [of]) => {
+                read(of, bound, elements, out);
             }
             ("orValue", Some(of), [other]) => {
                 read(of, bound, elements, out);
                 read(other, bound, elements, out);
             }
             ("value", Some(of), []) => read(of, bound, elements, out),
-            _ => out.more = true,
+            // These, and the operators but `[ ]`, make another value, compared as what it is.
+            (f, _, _) if MAKES.contains(&f) => out.more = true,
+            (f, _, _) if f != operators::INDEX && !f.starts_with(|c: char| c.is_alphabetic()) => {
+                out.more = true;
+            }
+            _ => hide(e, bound, out),
         },
-        Expr::List(l) if elements => {
+        Expr::List(l) => {
             for x in &l.elements {
                 read(x, bound, false, out);
             }
@@ -230,8 +251,59 @@ fn read(e: &IdedExpr, bound: &Bound, elements: bool, out: &mut Side) {
             inner.push((&c.accu_var, Vec::new()));
             read(&c.loop_step, &inner, true, out);
         }
+        Expr::Select(s) if !s.test => hide(e, bound, out),
         _ => out.more = true,
     }
+}
+
+/// Functions that make another value of a text.
+const MAKES: [&str; 20] = [
+    "size",
+    "contains",
+    "startsWith",
+    "endsWith",
+    "matches",
+    "int",
+    "uint",
+    "double",
+    "bool",
+    "bytes",
+    "type",
+    "duration",
+    "timestamp",
+    "pad",
+    "hasValue",
+    "reaches",
+    "reached_by",
+    "related",
+    "links_to",
+    "linked_from",
+];
+
+/// Whether `e` is all the fields, of the item or its document.
+fn of_fields(e: &IdedExpr, bound: &Bound) -> bool {
+    match &e.expr {
+        Expr::Ident(n) => {
+            ["fields", "doc"].contains(&n.as_str()) && !bound.iter().any(|(b, _)| b == n)
+        }
+        _ => place(e, bound) == Some(Place::Doc("fields".into())),
+    }
+}
+
+/// Add the fields that `e` reads somewhere, and the name it asks something for: it may be one.
+fn hide(e: &IdedExpr, bound: &Bound, out: &mut Side) {
+    fn walk(e: &mut IdedExpr, bound: &mut Bound, out: &mut Side) {
+        out.hidden.extend(super::names::one_place(e, bound));
+        each_part(e, bound, &mut |x, bound| walk(x, bound, out));
+    }
+    out.more = true;
+    let name = match &e.expr {
+        Expr::Select(s) => Some(s.field.as_str()),
+        Expr::Call(c) => c.args.get(1).and_then(text),
+        _ => None,
+    };
+    out.hidden.extend(name.map(|n| Place::Item(n.into())));
+    walk(&mut e.clone(), &mut bound.clone(), out);
 }
 
 /// The fields whose values the list `e` holds.
@@ -274,6 +346,9 @@ fn each_part(e: &mut IdedExpr, bound: &mut Bound, f: &mut dyn FnMut(&mut IdedExp
     }
 }
 
+/// Before the form that asks whether there is a value, last in a message: only a query has it.
+pub(super) const ASK: &str = "; to ask for a value: ";
+
 /// Why no type answers a comparison by order.
 pub(super) enum Unanswered {
     /// A text that the field's list lacks, with the value meant when that is sure.
@@ -302,6 +377,27 @@ fn comparisons(e: &IdedExpr) -> Vec<[Side; 2]> {
     out
 }
 
+/// Why the order of what `sides` compare is not known over one type, though it may be an enum's.
+fn hidden(sides: &[Side; 2], fields: Fields) -> Option<String> {
+    let an_enum = |p: &&Place| is_enum(fields.of(p));
+    if let Some(p) = sides.iter().flat_map(|s| &s.hidden).find(an_enum) {
+        let name = super::unset::name(p);
+        return Some(format!(
+            "{name} is compared by the order of its values only where it is read plainly: write {name} itself on a side of the comparison"
+        ));
+    }
+    // What is compared with a number is one.
+    let number = |s: &Side| {
+        let text = |v: &Written| matches!(v, Written::Text(_));
+        !s.more && s.places.is_empty() && !s.written.is_empty() && !s.written.iter().any(text)
+    };
+    let mut all = fields.own.iter().chain(fields.doc);
+    let unnamed = sides.iter().any(|s| s.unnamed) && !sides.iter().any(number);
+    (unnamed && all.any(|f| is_enum(Some(f)))).then(|| {
+        "the field of a computed name has no known order of its values: name the field".to_string()
+    })
+}
+
 /// Whether the values of `f` are text, one or several.
 fn is_text(f: &FieldDef) -> bool {
     f.multiple
@@ -313,7 +409,15 @@ fn is_text(f: &FieldDef) -> bool {
 
 /// Whether the comparison of `sides` has an answer over one type, or why not; `None` when the
 /// type lacks the fields, or all that one side reads: no item of it has an answer then.
-fn why(sides: &[Side; 2], fields: Fields) -> Option<std::result::Result<(), Unanswered>> {
+/// A value written in `? :` may be meant for another of `types`.
+fn why(
+    sides: &[Side; 2],
+    fields: Fields,
+    types: &[Fields],
+) -> Option<std::result::Result<(), Unanswered>> {
+    if let Some(m) = hidden(sides, fields) {
+        return Some(Err(Unanswered::Never(m)));
+    }
     let defs: Vec<(&Place, &FieldDef)> = (sides.iter().flat_map(|s| &s.places))
         .filter_map(|p| Some((p, fields.of(p)?)))
         .collect();
@@ -365,12 +469,22 @@ fn why(sides: &[Side; 2], fields: Fields) -> Option<std::result::Result<(), Unan
     }
     if sides.iter().any(|s| s.null) {
         return Some(Err(Unanswered::Never(format!(
-            "{name} is one of the texts {}, and null comes neither before nor after them; to ask for a value: {}",
+            "{name} is one of the texts {}, and null comes neither before nor after them{ASK}{}",
             list.join(", "),
             super::unset::given(place)
         ))));
     }
-    for v in sides.iter().flat_map(|s| &s.written) {
+    let elsewhere = |v: &Written| {
+        let lists = |f: &FieldDef| matches!((&f.kind, v), (FieldKind::Enum(all), Written::Text(t)) if all.contains(t));
+        (types.iter()).any(|t| defs.iter().any(|(p, _)| t.of(p).is_some_and(lists)))
+    };
+    let written = sides
+        .iter()
+        .flat_map(|s| s.written.iter().map(|v| (v, s.chosen)));
+    for (v, chosen) in written {
+        if chosen && elsewhere(v) {
+            continue;
+        }
         let Written::Text(t) = v else {
             let m = is_never(&name, &def.kind, def.multiple, v);
             return Some(Err(Unanswered::Never(m)));
@@ -378,10 +492,7 @@ fn why(sides: &[Side; 2], fields: Fields) -> Option<std::result::Result<(), Unan
         if let Some((message, meant)) = wrong_value(&name, t, &[def]) {
             let message = match t.trim().is_empty() {
                 // `status > ""` asked by letters whether there is a value.
-                true => format!(
-                    "{message}; to ask for a value: {}",
-                    super::unset::given(place)
-                ),
+                true => format!("{message}{ASK}{}", super::unset::given(place)),
                 false => message,
             };
             return Some(Err(Unanswered::Value {
@@ -401,7 +512,7 @@ pub(super) fn unanswered(e: &IdedExpr, types: &[Fields]) -> Vec<Unanswered> {
     (comparisons(e).iter())
         .filter_map(|sides| {
             let mut first = None;
-            for w in types.iter().filter_map(|t| why(sides, *t)) {
+            for w in types.iter().filter_map(|t| why(sides, *t, types)) {
                 match w {
                     Ok(()) => return None,
                     Err(w) => {
@@ -448,7 +559,7 @@ impl Query {
             }
         }
         for (t, f) in types {
-            if (by_order.iter()).any(|sides| matches!(why(sides, f), Some(Err(_)))) {
+            if (by_order.iter()).any(|sides| matches!(why(sides, f, &[]), Some(Err(_)))) {
                 continue;
             }
             for sides in &by_order {

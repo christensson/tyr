@@ -10,7 +10,7 @@ use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
 
 use super::{
     DOC_KEYS, DOC_VARIABLES, FUNCTIONS, Query, VARIABLES, ValueExpr, check_lists, multiple_fields,
-    order::{Fields, Unanswered, unanswered},
+    order::{ASK, Fields, Unanswered, unanswered},
     unknown_variable,
 };
 use crate::diagnostic::suggestion;
@@ -924,7 +924,11 @@ impl ValueExpr {
     pub(crate) fn without_answer(&self, types: &[Fields]) -> Option<String> {
         let first = (unanswered(self.program.expression(), types).into_iter()).next()?;
         Some(match first {
-            Unanswered::Value { message, .. } | Unanswered::Never(message) => message,
+            Unanswered::Value { message, .. } | Unanswered::Never(message) => {
+                // `has` takes `fields`, which neither a source nor a derived field reads.
+                let plain = message.split_once(ASK).map(|(m, _)| m.to_string());
+                plain.unwrap_or(message)
+            }
         })
     }
 

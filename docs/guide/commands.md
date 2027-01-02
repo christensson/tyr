@@ -913,7 +913,9 @@ their letters, also in the rules of the model, for `doc.doc_status` and in
 high, or from first to last, and a value added later between the two it belongs between. An item
 without a value, or with one that the list lacks, matches neither `asil < "B"` nor
 `!(asil < "B")`. A value that no type's list has is refused, also one the model dropped though
-items still have it (`==` finds those), and so are two fields whose lists differ.
+items still have it (`==` finds those). So are two fields whose lists differ, and a field whose
+order tyr cannot know, as its name is computed (`fields[x]`). Text made of a value
+(`asil + ""`) is compared by its letters.
 
 A query that can never match is refused too, since its empty answer (or, with a negation,
 every item) would look like a result: a misspelt field, a value its enum does not have, an

@@ -123,6 +123,13 @@ fn values_follow_the_list() {
         ("fields[?\"asil\"].orValue(\"high\") >= \"high\"", "H U"),
         ("doc.state > \"medium\"", "L M H O U"),
         ("doc.fields.state <= \"medium\"", ""),
+        ("dyn(asil) > \"medium\"", "H"),
+        ("string(asil) > \"medium\"", "H"),
+        ("optional.of(asil).value() > \"medium\"", "H"),
+        ("[[asil]].exists(l, l[0] > \"medium\")", "H"),
+        ("[ls, ls].exists(l, l.exists(m, m > \"medium\"))", "H"),
+        ("fields[\"n\" + \"\"] > 2", "L M H O"),
+        ("links.exists(l, l.target > \"a\")", ""),
         // Text and numbers, as ever.
         ("asil.size() > 3", "M H"),
         ("asil + \"x\" > \"m\"", "M O"),
@@ -216,6 +223,23 @@ fn what_has_no_place_is_refused() {
     ] {
         assert_eq!(found(&ws, q, false), Err(want.to_string()), "{q}");
     }
+    for q in [
+        "{\"a\": asil}.a > \"low\"",
+        "{\"a\": asil}[\"a\"] > \"low\"",
+        "[fields].exists(f, f.asil > \"low\")",
+        "[fields].exists(f, f[\"asil\"] > \"low\")",
+    ] {
+        let e = found(&ws, q, false).unwrap_err();
+        assert!(e.contains("write asil itself on a side"), "{q}: {e}");
+    }
+    for q in [
+        "[\"asil\"].exists(f, fields[f] > \"low\")",
+        "[\"state\"].exists(f, doc[f] > \"low\")",
+        "[\"state\"].exists(f, doc.fields[f] > \"low\")",
+    ] {
+        let e = found(&ws, q, false).unwrap_err();
+        assert!(e.ends_with("name the field"), "{q}: {e}");
+    }
     // An equality still finds the items that have a value the model lacks.
     assert_eq!(found(&ws, "asil == \"odd\"", false).as_deref(), Ok("O"));
 }
@@ -240,6 +264,11 @@ fn each_type_has_its_own_order() {
         // Free text takes any value; neither list has it.
         ("asil > \"k\"", "FL"),
         ("!(asil > \"k\")", "FH"),
+        // A value chosen by the type.
+        (
+            "asil > (type == \"turned\" ? \"medium\" : \"low\")",
+            "M H TL",
+        ),
     ] {
         assert_eq!(found(&ws, q, false).as_deref(), Ok(want), "{q}");
     }
@@ -351,6 +380,18 @@ fn an_exception_by_order() {
             "{rule}: {q}"
         );
     }
+    for rule in [
+        "{\"a\": status}.a <= \"draft\"",
+        "[\"status\"].exists(f, fields[f] <= \"draft\")",
+    ] {
+        let ws = open_with(rule).1.unwrap();
+        let r = coverage(&ws, &CoverageArgs::default()).unwrap();
+        assert_eq!(r.rules[0].uncovered.len(), 7, "{rule}");
+    }
+    // A value that only the other type has, chosen by the type.
+    let (_d, ws) = open_with("status >= (type == \"req\" ? \"approved\" : \"final\")");
+    let r = coverage(&ws.unwrap(), &CoverageArgs::default()).unwrap();
+    assert_eq!(r.rules[0].uncovered.len(), 5);
     let refused = open_with("status <= \"drfat\"").1.err().unwrap();
     let why = "'drfat' is no value of status (draft, review, approved); did you mean 'draft'?";
     assert!(refused.message.contains(why), "{}", refused.message);
@@ -411,6 +452,11 @@ fn sources_and_derived_fields() {
     assert_eq!(
         mistake("stage > \"odd\"").as_deref(),
         Some("'odd' is no value of stage (low, medium, high)")
+    );
+    // `has(fields.stage)` is for queries only.
+    assert_eq!(
+        mistake("stage > \"\"").as_deref(),
+        Some("'' is no value of stage (low, medium, high)")
     );
 
     let (_d, ws) = project("", "");
