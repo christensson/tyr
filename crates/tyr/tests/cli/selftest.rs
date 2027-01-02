@@ -345,6 +345,12 @@ fn team_run() -> &'static TeamRun {
                 Some(r#"{"args": [], "expects": "eror"}"#.into()),
             ),
             ("reports", "link-cycle", Some(reports)),
+            ("unlisted", "fingerprint-differs", Some(UNLISTED.into())),
+            (
+                "about-list",
+                "fingerprint-differs",
+                Some(r#"{"args": [], "expects": "error"}"#.into()),
+            ),
         ];
         let file = |name: &str| dir.join("acc").join(name).join("expected.json");
         for (name, from, expected) in &cases {
@@ -353,6 +359,12 @@ fn team_run() -> &'static TeamRun {
                 Some(text) => std::fs::write(file(name), text).unwrap(),
                 None => std::fs::remove_file(file(name)).unwrap(),
             }
+        }
+        // Without a repository only the list of the links to review needs what this asks for.
+        for name in ["unlisted", "about-list"] {
+            let model = dir.join("acc").join(name).join("tyr-model.yaml");
+            let text = std::fs::read_to_string(&model).unwrap();
+            std::fs::write(&model, text + "vcs: git\n").unwrap();
         }
         let args = [
             "self-test",
@@ -389,6 +401,7 @@ fn wrong_line(expected: &str) -> String {
 
 const TYPO: &str = "{\"args\": [\"--stric\"]}\n";
 const ONE: &str = r#"{"args": ["--events", "nowhere.xml"]}"#;
+const UNLISTED: &str = r#"{"args": []}"#;
 const MISTYPED: &str = r#"{"args": ["nowhere"]}"#;
 
 /// <tyr-item id="90424e3f-5fee-4db0-97a9-d7edca556b4f" type="integrationtest">
@@ -426,9 +439,10 @@ fn self_test_runs_and_blesses_a_teams_cases() {
 
 /// <tyr-item id="036d9aaf-80da-40b1-aa8c-da9b8960c455" type="integrationtest">
 /// `--bless` writes nothing for a team's case whose every command gives an error (a path
-/// that is not there), or one of them among reports (a result file that is not there), which
-/// fails with the error, the command and how to accept it; one that says
-/// `"expects": "error"` gets it written, and keeps that line; one that says so and gives
+/// that is not there), or one of them among reports (a result file that is not there, or a list of
+/// the links to review that cannot be made), which fails with the error, the command and how to
+/// accept it; one that says `"expects": "error"` gets it written, and keeps that line, and one
+/// whose model reviews no link type gets no list; one that says so and gives
 /// only reports fails, and so does another value of `expects`.
 /// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
 /// </tyr-item>
@@ -445,6 +459,8 @@ fn self_test_does_not_bless_only_errors() {
             "one",
             "`tyr events` gave only an error: no such file: nowhere.xml",
         ),
+        ("unlisted", "`tyr review` gave only an error: "),
+        ("unlisted", "add `\"expects\": \"error\"` to expected.json"),
         ("one", "add `\"expects\": \"error\"` to expected.json"),
         ("mistyped", "add `\"expects\": \"error\"` to expected.json"),
         ("no-error", "but no command gave only an error"),
@@ -459,12 +475,20 @@ fn self_test_does_not_bless_only_errors() {
     }
     assert_eq!(run.expected["mistyped"], MISTYPED);
     assert_eq!(run.expected["one"], ONE);
+    assert_eq!(run.expected["unlisted"], UNLISTED);
     assert_eq!(run.case("about-one").0, "blessed");
-    for name in ["about-it", "about-one"] {
+    assert_eq!(run.case("about-list").0, "blessed");
+    for name in ["about-it", "about-one", "about-list"] {
         let blessed = &run.expected[name];
         assert!(blessed.contains("\"expects\": \"error\""), "{blessed}");
     }
     assert!(run.expected["about-one"].contains("\"diagnostics\""));
+    let review = |name: &str| -> Value {
+        let expected: Value = serde_json::from_str(&run.expected[name]).unwrap();
+        expected["review"].clone()
+    };
+    assert!(review("about-list")["error"].is_string());
+    assert_eq!(review("about-one"), Value::Null);
 }
 
 /// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest" runs_on="linux, macos">

@@ -801,3 +801,43 @@ fn a_tyr_that_always_exits_0_fails_the_cases() {
         }
     }
 }
+
+/// <tyr-item id="2e265b55-fcb0-44c9-a60e-f6c927b157d9" type="unittest">
+/// `--bless` writes nothing for a team's case of which a command gave output that is not JSON, and
+/// fails it, naming the command and what it gave, also where the case expects an error.
+/// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn output_that_is_no_report_is_not_blessed() {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::create_dir(t.path().join("mine")).unwrap();
+    let options = Options {
+        out: None,
+        work: None,
+        cases: Some(t.path().into()),
+        bless: true,
+        events: None,
+    };
+    let blessed = |expected: Value, info: Value| {
+        let case = Case {
+            name: "mine".into(),
+            files: Vec::new(),
+            expected,
+        };
+        let given = json!({"reports": {"check": {"error": "no room"}, "info": info}});
+        let found = [1, 2].map(|run| ("mine".to_string(), run, Ok((Vec::new(), given.clone()))));
+        let mut results = team_results(&[case], found.into(), &options).unwrap();
+        let written = t.path().join("mine").join("expected.json").exists();
+        (results.remove(0), written)
+    };
+    let broken = json!({"output": "", "error output": "panicked"});
+    for expected in [json!({}), json!({"expects": "error"})] {
+        let (result, written) = blessed(expected, broken.clone());
+        assert_eq!((result.verdict.as_str(), written), ("fail", false));
+        let said = &result.differences[0];
+        assert!(said.starts_with("`tyr info` gave no JSON: "), "{said}");
+        assert!(said.contains("panicked"), "{said}");
+    }
+    let (result, written) = blessed(json!({"expects": "error"}), json!({"items": 3}));
+    assert_eq!((result.verdict.as_str(), written), ("blessed", true));
+}

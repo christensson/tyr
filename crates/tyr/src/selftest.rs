@@ -592,12 +592,10 @@ fn reports(
         codes.push(out.code);
     }
     // A model that reviews no link type lists nothing but the note, and the links other
-    // projects write here: without those, the case pins no review. Nor after an error
-    // (exit status 2), such as an argument `review --list` does not take.
+    // projects write here: without those, the case pins no review. An error stays, as of any
+    // command: a new case must not be written without the list that failed.
     let unreviewed = |v: &Value| v.get("note").is_some() && v.get("elsewhere").is_none();
-    if review == Review::IfReviewed
-        && (codes.get(3) == Some(&2) || got.get("review").is_some_and(unreviewed))
-    {
+    if review == Review::IfReviewed && got.get("review").is_some_and(unreviewed) {
         got.remove("review");
         codes.remove(3);
     }
@@ -1323,6 +1321,11 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
                 _ => &Value::Null,
             };
             let errors = only_errors(reports);
+            // What a command gave that is not JSON (`Env::run`) is no report, whatever the case
+            // is about.
+            let unread = (reports.as_object().into_iter().flatten())
+                .find(|(_, v)| v.get("error output").is_some())
+                .map(|(command, v)| format!("`tyr {command}` gave no JSON: {v}"));
             // One error among reports is as likely a mistake in the case as all of them.
             let every = Some(errors.len()) == reports.as_object().map(|o| o.len());
             let unexpected = match (errors.first(), case.expects_error()) {
@@ -1340,6 +1343,7 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
                 ),
                 _ => None,
             };
+            let unexpected = unread.or(unexpected);
             match (options.bless, options.cases.as_ref(), runs.first()) {
                 (true, _, _) if unexpected.is_some() => {
                     verdict = "fail";
