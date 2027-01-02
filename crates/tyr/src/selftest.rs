@@ -818,22 +818,51 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
         fix.push(list.into());
     }
     let roots = roots(dir);
-    let run = |args: &[String]| -> Result<Value> {
-        let mut v = env.run(dir, args)?.value;
-        normalised(&mut v, &roots);
-        Ok(v)
+    let run = |args: &[String]| -> Result<Output> {
+        let mut out = env.run(dir, args)?;
+        normalised(&mut out.value, &roots);
+        Ok(out)
     };
-    let before = run(check)?;
-    run(&fix)?;
-    let after = run(check)?;
-    let again = run(&fix)?;
-    Ok(wrong_fix(&before, &after, &again))
+    // In this order: each finds what the one before it left.
+    Ok(wrong_fix(&[
+        run(check)?,
+        run(&fix)?,
+        run(check)?,
+        run(&fix)?,
+    ]))
 }
 
-/// What is wrong with a `check --fix`, from the check `before` and `after` it and what a second
-/// `--fix` gave (`again`): a code it was to fix still reported, a diagnostic of another code
-/// added or taken away, or the second `--fix` changing more.
-fn wrong_fix(before: &Value, after: &Value, again: &Value) -> Vec<String> {
+/// What is wrong with `out`, if it is not the result of a check: an error, no result, or an
+/// exit status other than its `ok` says. `step` names the command.
+fn no_check(step: &str, out: &Output) -> Option<String> {
+    let v = &out.value;
+    match (v["ok"].as_bool(), v["diagnostics"].is_array()) {
+        (Some(ok), true) => wrong_status(step, out.code, i32::from(!ok)),
+        _ => Some(match v["error"].as_str() {
+            Some(e) => format!("{step}: exit status {}, an error: {e}", out.code),
+            None => format!(
+                "{step}: exit status {}, no result of a check: {v}",
+                out.code
+            ),
+        }),
+    }
+}
+
+/// What is wrong with a `check --fix`, from the check before it, what it gave, the check after it
+/// and what a second `--fix` gave: one of them no result of a check ([`no_check`]; the case's
+/// own check gave one, or it was not fixed), a code it was to fix still reported, a diagnostic
+/// of another code added or taken away, or the second `--fix` changing more.
+fn wrong_fix(steps: &[Output; 4]) -> Vec<String> {
+    let names = [
+        "the check before --fix",
+        "check --fix",
+        "the check after --fix",
+        "a second check --fix",
+    ];
+    let mut wrong: Vec<String> = (names.iter().zip(steps))
+        .filter_map(|(name, out)| no_check(name, out))
+        .collect();
+    let [before, _, after, again] = steps.each_ref().map(|out| &out.value);
     // Code and message, without the place: a fix that rewrites a tag moves lines.
     let others = |v: &Value| {
         let mut list: Vec<String> = (v["diagnostics"].as_array().into_iter().flatten())
@@ -843,7 +872,6 @@ fn wrong_fix(before: &Value, after: &Value, again: &Value) -> Vec<String> {
         list.sort();
         list
     };
-    let mut wrong = Vec::new();
     for d in (after["diagnostics"].as_array().into_iter().flatten())
         .filter(|d| d["code"].as_str().is_some_and(fixed_by_check))
         .filter(|d| !(d["message"].as_str()).is_some_and(tyr_core::diagnostic::left_to_the_user))
@@ -1375,19 +1403,34 @@ fn expected_text(hand: &Value, reports: &Value) -> String {
 }
 
 /// A case's verdict from its runs: `not run` with the reason when it could not be built
-/// here, `fail` with what differed (also between the two runs), else `pass`.
+/// here, `fail` with what either run found wrong (once where both did) or differed between them,
+/// else `pass`.
 fn verdict_of(runs: &[Ran]) -> (&'static str, Option<String>, Vec<String>) {
+    let wrong_too = |r: &Ran| match r {
+        Ok((wrong, _)) => !wrong.is_empty(),
+        Err(e) => !e.starts_with(built::NOT_RUN),
+    };
     if let Some(Err(why)) = runs.first()
         && let Some(reason) = why.strip_prefix(built::NOT_RUN)
+        && !runs.iter().any(wrong_too)
     {
         return ("not run", Some(reason.to_string()), Vec::new());
     }
     let mut differences = Vec::new();
     for (k, r) in runs.iter().enumerate() {
         match r {
+            Err(e) if runs.len() > 1 && runs.iter().all(|r| r.as_ref().err() == Some(e)) => {
+                if k == 0 {
+                    differences.push(format!("both runs: {e}"));
+                }
+            }
             Err(e) => differences.push(format!("run {}: {e}", k + 1)),
             Ok((wrong, _)) if k == 0 => differences.extend(wrong.iter().cloned()),
-            Ok(_) => {}
+            Ok((wrong, _)) => {
+                let first = runs[0].as_ref().map_or(&[][..], |(wrong, _)| wrong);
+                let only = wrong.iter().filter(|w| !first.contains(w));
+                differences.extend(only.map(|w| format!("only in the second run: {w}")));
+            }
         }
     }
     if let [Ok((_, first)), Ok((_, second))] = runs

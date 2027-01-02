@@ -189,7 +189,9 @@ tyr's and git's environment variables are cleared, and the run has a configurati
 and state directory of its own, so that your settings cannot change a report. It compares
 each report (whole, as above) and exit status with the expected ones, runs every case twice
 and requires the same reports both times, and fixes a copy of each case whose findings
-`check --fix` fixes, which must change nothing else. Before all of that, the control case
+`check --fix` fixes, which must change nothing else. A case fails by what either of its two
+runs finds wrong, and also when a check before or after the fix, or a fix, gives an error
+instead of a result. Before all of that, the control case
 must be found to differ in its one wrong line and nothing else, or the run proves nothing
 and fails.
 

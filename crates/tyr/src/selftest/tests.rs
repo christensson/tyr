@@ -329,11 +329,12 @@ fn the_report_names_what_ran() {
 }
 
 /// <tyr-item id="461626cb-718c-48fb-bddb-9ca95a90a5f2" type="unittest">
-/// A case passes only where both its runs gave the same reports and exit statuses and the first
-/// found nothing wrong: a second run with another report or another exit status, or that could
+/// A case passes only where both its runs gave the same reports and exit statuses and neither
+/// found anything wrong: a second run with another report or another exit status, or that could
 /// not be made, fails the case, what differs named, and with it each requirement it verifies and
-/// the verdict; so does a first run that found something wrong or could not be made. A case that
-/// the system cannot build is not run, for its reason.
+/// the verdict; so does a run that found something wrong or could not be made, the second one
+/// named where it alone did, and what both found told once. A case that the system cannot build
+/// is not run, for its reason, but fails where its second run found something wrong.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -365,7 +366,18 @@ fn two_runs_that_differ_fail_a_case() {
         ),
         (gave(3, 0), failed("no room"), vec!["run 2: no room"]),
         (failed("no room"), gave(3, 0), vec!["run 1: no room"]),
+        (
+            failed("no room"),
+            failed("no room"),
+            vec!["both runs: no room"],
+        ),
         (wrong("check: 1"), gave(3, 0), vec!["check: 1"]),
+        (
+            gave(3, 0),
+            wrong("check: 1"),
+            vec!["only in the second run: check: 1"],
+        ),
+        (wrong("check: 1"), wrong("check: 1"), vec!["check: 1"]),
     ] {
         let (verdict, reason, differences) = verdict_of(&[first, second]);
         assert_eq!((verdict, reason), ("fail", None), "{differences:?}");
@@ -374,7 +386,12 @@ fn two_runs_that_differ_fail_a_case() {
             assert!(differences[0].contains(part), "{part} in {differences:?}");
         }
     }
+    let (_, _, differences) = verdict_of(&[wrong("check: 1"), wrong("info: 2")]);
+    assert_eq!(differences, ["check: 1", "only in the second run: info: 2"]);
     let not_run = || failed(&format!("{}no links", built::NOT_RUN));
+    for second in [wrong("check: 1"), failed("no room")] {
+        assert_eq!(verdict_of(&[not_run(), second]).0, "fail");
+    }
     assert_eq!(
         verdict_of(&[not_run(), not_run()]),
         ("not run", Some("no links".to_string()), Vec::new())
@@ -435,45 +452,122 @@ fn a_fix_that_leaves_or_changes_more_is_wrong() {
         let list: Vec<Value> = (list.iter())
             .map(|(code, message, line)| json!({"code": code, "message": message, "line": line}))
             .collect();
-        json!({"diagnostics": list})
+        // Errors all: a check that still has findings ends with exit status 1.
+        json!({"ok": list.is_empty(), "diagnostics": list})
+    };
+    let judged = |before: &Value, after: &Value, fixed: &[&str]| {
+        let gave = |v: &Value, fixed: &[&str]| {
+            let mut value = v.clone();
+            value["fixed"] = json!(fixed);
+            let code = i32::from(v["ok"] == json!(false));
+            Output { code, value }
+        };
+        wrong_fix(&[
+            gave(before, &[]),
+            gave(after, &["a.md"]),
+            gave(after, &[]),
+            gave(after, fixed),
+        ])
     };
     let (mine, other) = ((fixed, "an item", 3), ("broken-link", "no item", 9));
     let before = found(&[mine, other]);
-    let (none, one) = (json!({"fixed": []}), json!({"fixed": ["a.md"]}));
+    let (none, one): (&[&str], &[&str]) = (&[], &["a.md"]);
     let moved = found(&[("broken-link", "no item", 12)]);
-    assert!(wrong_fix(&before, &moved, &none).is_empty());
+    assert!(judged(&before, &moved, none).is_empty());
     let left = (fixed, "two items have it: settle that first", 3);
     assert!(tyr_core::diagnostic::left_to_the_user(left.1));
-    assert!(wrong_fix(&before, &found(&[left, other]), &none).is_empty());
+    assert!(judged(&before, &found(&[left, other]), none).is_empty());
     let changed = "check --fix: other diagnostics changed: ";
     for (after, again, want) in [
         (
             before.clone(),
-            &none,
+            none,
             format!("check --fix: \"{fixed}\" is still reported: \"an item\""),
         ),
-        (found(&[]), &none, changed.to_string()),
+        (found(&[]), none, changed.to_string()),
         (
             found(&[other, ("broken-link", "no file", 1)]),
-            &none,
+            none,
             changed.to_string(),
         ),
         (
             found(&[("broken-link", "no file", 9)]),
-            &none,
+            none,
             changed.to_string(),
         ),
         (
             moved.clone(),
-            &one,
+            one,
             "check --fix: a second --fix changed 1 more files".to_string(),
         ),
     ] {
-        let wrong = wrong_fix(&before, &after, again);
+        let wrong = judged(&before, &after, again);
         assert!(
             matches!(&wrong[..], [w] if w.starts_with(&want)),
             "{want}: {wrong:?}"
         );
+    }
+}
+
+/// <tyr-item id="35bfdf97-a55f-464e-8a11-75f117821344" type="unittest">
+/// Where the check before or after a `check --fix`, the fix or a second one gives an error, no
+/// result of a check, or an exit status that its result does not fit, the case fails, also where
+/// every finding of the case is one that the fix takes away: the command and its error are named.
+/// Findings left and exit status 1 fit, as do none and 0.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_command_that_goes_wrong_around_a_fix_fails() {
+    let fixed = tyr_core::diagnostic::FIXED_BY_CHECK[0].as_str();
+    let steps = || {
+        let found = json!([{"code": fixed, "message": "an item"}]);
+        [
+            (1, json!({"ok": false, "diagnostics": found})),
+            (0, json!({"ok": true, "diagnostics": [], "fixed": ["a.md"]})),
+            (0, json!({"ok": true, "diagnostics": []})),
+            (0, json!({"ok": true, "diagnostics": []})),
+        ]
+        .map(|(code, value)| Output { code, value })
+    };
+    assert_eq!(wrong_fix(&steps()), Vec::<String>::new());
+    let names = [
+        "the check before --fix",
+        "check --fix",
+        "the check after --fix",
+        "a second check --fix",
+    ];
+    for (k, name) in names.iter().enumerate() {
+        let result = &steps()[k];
+        let (code, value) = (result.code, &result.value);
+        for (code, value, want) in [
+            (
+                2,
+                json!({"error": "no room"}),
+                "exit status 2, an error: no room".to_string(),
+            ),
+            (
+                101,
+                json!({"output": "", "error output": "panicked"}),
+                "exit status 101, no result of a check: {".to_string(),
+            ),
+            (
+                0,
+                json!({"ok": true}),
+                "exit status 0, no result of a check: {".to_string(),
+            ),
+            (
+                1 - code,
+                value.clone(),
+                format!("exit status {}, expected {code}", 1 - code),
+            ),
+            (2, value.clone(), format!("exit status 2, expected {code}")),
+        ] {
+            let mut steps = steps();
+            steps[k] = Output { code, value };
+            let wrong = wrong_fix(&steps);
+            let want = format!("{name}: {want}");
+            assert!(wrong[0].starts_with(&want), "{want}: {wrong:?}");
+        }
     }
 }
 
@@ -512,7 +606,7 @@ fn only_a_git_that_fails_at_all_is_a_reason() {
     assert_eq!(change::git_of(&full, dir, &["--version"]).unwrap(), "");
     let (verdict, reason, differences) = said(&full, &["commit", "-qm", "base"]);
     assert_eq!((verdict, reason), ("fail", None));
-    assert_eq!(differences[0], "run 1: git commit -qm base: disk full");
+    assert_eq!(differences[0], "both runs: git commit -qm base: disk full");
 }
 
 /// <tyr-item id="42f36e66-7c77-4bce-a13d-01caf983d267" type="unittest">
@@ -667,7 +761,18 @@ fn a_tyr_that_always_exits_0_fails_the_cases() {
     let found = json!([{"code": fixed, "message": "an item"}]);
     let plain = json!({"check": {"ok": false, "diagnostics": found}, "coverage": {}, "info": {}});
     let left = format!("check --fix: \"{fixed}\" is still reported: \"an item\"");
-    let want = vec!["check: exit status 0, expected 1".to_string(), left];
+    // Around the fix too, in the order the commands run.
+    let want: Vec<String> = [
+        "check",
+        "the check before --fix",
+        "check --fix",
+        "the check after --fix",
+        "a second check --fix",
+    ]
+    .map(|step| format!("{step}: exit status 0, expected 1"))
+    .into_iter()
+    .chain([left])
+    .collect();
     assert_eq!(wrong("plain", plain), Ok(want));
     let error = json!({"error": "no such revision"});
     for (name, expected, want) in [
