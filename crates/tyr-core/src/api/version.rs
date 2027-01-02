@@ -79,6 +79,22 @@ pub(crate) struct ExternalAt {
 /// Compared with the working tree (`beside`), a file that a sparse checkout leaves out is in
 /// neither version, so that nothing seems removed there; a note says so where it changed.
 pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Result<At> {
+    read(ws, vcs, rev, beside, None)
+}
+
+/// [`at`], to compare with the version `newer`, another than the working tree, read before: also
+/// the projects that only that one lists.
+pub(crate) fn before(ws: &Workspace, vcs: &dyn Vcs, rev: &str, newer: &Workspace) -> Result<At> {
+    read(ws, vcs, rev, false, Some(newer))
+}
+
+fn read(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    rev: &str,
+    beside: bool,
+    newer: Option<&Workspace>,
+) -> Result<At> {
     let snap = ws.snapshot();
     let mut notes = Vec::new();
     let project = match read_at(&snap.project.model, vcs, rev, beside, &mut notes)? {
@@ -104,7 +120,13 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
     let mut told: Vec<Vec<String>> = Vec::new();
     for e in match beside {
         true => listed_now(ws, &project.model)?,
-        false => listed::listed(ws, vcs, (rev, &vcs.show(rev)?.commit.id), &project.model)?,
+        false => listed::listed(
+            ws,
+            vcs,
+            (rev, &vcs.show(rev)?.commit.id),
+            &project.model,
+            newer,
+        )?,
     } {
         // The version this version's model names, not the one the model here does.
         let version = named::of(&project.model, &e.id);

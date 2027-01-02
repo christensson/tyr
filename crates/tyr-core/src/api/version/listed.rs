@@ -25,7 +25,7 @@ pub(super) struct Listed {
 
 pub(super) enum Found {
     /// In this repository: as the version has it, with the commit.
-    There(Whole, String),
+    There(Box<Whole>, String),
     /// Here now, where the version says: its own history tells what it was.
     Now(Loaded),
     /// Here now, where the version holds nothing: why.
@@ -50,12 +50,14 @@ impl Listed {
 }
 
 /// The projects that `model` lists, the one of `ws` at the version `rev` of its history `own`
-/// (the commit `commit`), and theirs in turn.
+/// (the commit `commit`), and theirs in turn; then those of `newer`, the version it is compared
+/// with, that it does not list, where it holds them: what they were says what changed.
 pub(super) fn listed(
     ws: &Workspace,
     own: &dyn Vcs,
     (rev, commit): (&str, &str),
     model: &Model,
+    newer: Option<&Workspace>,
 ) -> Result<Vec<Listed>> {
     let asked = Asked {
         ws,
@@ -91,7 +93,9 @@ pub(super) fn listed(
                 None => (Found::Away(NOT_FOUND.into()), None),
             };
             if let Some(m) = theirs {
-                queue.extend((m.externals.iter()).map(|d| (m.root.clone(), d.clone(), false)));
+                // From where it was listed, as a checkout finds them: a link may lead there.
+                let from = (location.as_ref()).map_or(&m.root, |at| &at.path);
+                queue.extend((m.externals.iter()).map(|d| (from.clone(), d.clone(), false)));
             }
         }
         out.push(Listed {
@@ -100,6 +104,18 @@ pub(super) fn listed(
             location,
             found,
         });
+    }
+    let theirs = newer.map_or(&[][..], |w| &w.snapshot().externals);
+    for e in theirs.iter().filter(|e| !seen.contains(&e.id)) {
+        let Some(at) = &e.location else { continue };
+        if let Ok((found @ (Found::There(..) | Found::Now(_)), _)) = asked.find(&e.id, at) {
+            out.push(Listed {
+                id: e.id.clone(),
+                direct: e.direct,
+                location: e.location.clone(),
+                found,
+            });
+        }
     }
     Ok(out)
 }
@@ -123,33 +139,50 @@ impl Asked<'_> {
         let Some((top, place)) = here else {
             return Ok(self.now(id, at));
         };
-        let Some((name, text)) = self.model_file(self.commit, &place)? else {
+        let mut place = place;
+        let mut root = at.path.clone();
+        let mut file = self.model_file(self.commit, &place)?;
+        if file.is_none()
+            && let Some(real) = self.own.place_at(self.commit, &place)?
+            && real != place
+        {
+            // Through a link that the version holds.
+            file = self.model_file(self.commit, &real)?;
+            root = resolver::lexical(&top.join(&real));
+            place = real;
+        }
+        let Some((name, text)) = file else {
             return self.lacking(id, at, (&top, &place));
         };
-        let now = (self.loaded(id, at)).filter(|l| self.stands(l, &top, &place, name));
-        // Its own history also where its folder is gone, or something else is there.
-        let held = match now {
-            Some(_) => None,
-            None => vcs::open_held(&top, &place)?,
-        };
-        let vcs = held.as_deref().unwrap_or(self.own);
-        let file = at.path.join(name);
-        let model = match Model::from_str_at(&text, &at.path, &file, vcs, self.commit) {
+        let path = root.join(name);
+        let read = |vcs: &dyn Vcs| match Model::from_str_at(&text, &root, &path, vcs, self.commit) {
             Ok(m) => resolver::of_id(m, &at.path, id),
-            Err(e) => Err(format!("invalid model {}: {}", file.display(), e.message)),
+            Err(e) => Err(format!("invalid model {}: {}", path.display(), e.message)),
         };
-        Ok(match (model, now) {
-            (Err(why), _) => (Found::Away(why), None),
-            (Ok(model), Some(l)) => (Found::Now(l), Some(model)),
-            (Ok(model), None) => match whole(&model, vcs, self.commit)? {
-                Ok(w) => (Found::There(w, self.commit.to_string()), Some(model)),
-                Err(why) => (Found::Away(why), None),
-            },
+        if let Some(l) = (self.loaded(id, at)).filter(|l| self.stands(l, &top, &place, name))
+            && let Ok(model) = read(self.own)
+        {
+            return Ok((Found::Now(l), Some(model)));
+        }
+        // Its own history: its folder is gone, something else is there, or it lacks a file.
+        let Some(vcs) = vcs::open_held(&top, &place)? else {
+            return Ok((Found::Away("its repository is gone".into()), None));
+        };
+        let model = match read(&*vcs) {
+            Ok(m) => m,
+            Err(why) => return Ok((Found::Away(why), None)),
+        };
+        Ok(match whole(&model, &*vcs, self.commit)? {
+            Ok(w) => {
+                let found = Found::There(Box::new(w), self.commit.to_string());
+                (found, Some(model))
+            }
+            Err(why) => (Found::Away(why), None),
         })
     }
 
     /// The project `id` where the version holds no model: one in a submodule or in a folder that
-    /// no commit holds (ignored, say) is taken as it is here; one that came later is not the
+    /// version control ignores is taken as it is here; one that came later is not the
     /// version's.
     fn lacking(
         &self,
@@ -167,13 +200,13 @@ impl Asked<'_> {
                 _ => now,
             });
         }
-        let later = self.model_file(self.own.head(), place)?.is_some();
         let lacks = format!("{} has no {}", self.rev, under(place, MODEL_NAMES[0]));
         Ok(match now {
-            (Found::Now(l), lists) if !later => match self.shares(&l) {
-                true => (Found::Unheld(l, lacks), lists),
-                false => (Found::Now(l), lists),
-            },
+            // In a repository of its own, which is asked.
+            (Found::Now(l), lists) if !self.shares(&l) => (Found::Now(l), lists),
+            (Found::Now(l), lists) if self.own.ignores(&under(place, MODEL_NAMES[0]))? => {
+                (Found::Unheld(l, lacks), lists)
+            }
             _ => (Found::Away(lacks), None),
         })
     }

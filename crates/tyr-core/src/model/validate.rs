@@ -939,7 +939,7 @@ impl Model {
                 let template = match it.template {
                     Some(t) => {
                         let p = root.join(&t);
-                        if !crate::store::is_file(&p) {
+                        if !sources.has_template(&p) {
                             bail!(
                                 Model,
                                 "{what}: template '{t}' not found (looked for {})",

@@ -557,6 +557,16 @@ pub trait Vcs {
     fn place(&self, _dir: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
         None
     }
+    /// Where the folder `place` of the work tree ([`Vcs::place`]) is at `rev`: the links that the
+    /// revision holds followed, as its checkout would. `None` when it holds none, and for a link
+    /// out of the work tree.
+    fn place_at(&self, _rev: &str, place: &str) -> Result<Option<String>> {
+        Ok(Some(place.to_string()))
+    }
+    /// Whether the file `path`, from the top of the work tree, is ignored and not held.
+    fn ignores(&self, _path: &str) -> Result<bool> {
+        Ok(false)
+    }
     /// The top of the work tree, when this is the history of a folder that is not looked at
     /// itself ([`crate::model::Model::held_in`]).
     fn held_in(&self) -> Option<&std::path::Path> {
@@ -831,6 +841,9 @@ pub(crate) fn open_held(top: &Path, place: &str) -> Result<Option<Box<dyn Vcs>>>
 /// As [`open_in`], `None` also where the model sets a version control whose repository the
 /// project is not in; an error is one of the version control itself (it cannot be run).
 pub fn open_if_there(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
+    if model.held_in.is_some() {
+        return open_in(own, model);
+    }
     match model.vcs.or(own) {
         None => Ok(None),
         Some(VcsKind::Git) => Ok(Git::find(&model.root)?.map(|g| Box::new(g) as Box<dyn Vcs>)),

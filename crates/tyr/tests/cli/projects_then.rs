@@ -73,6 +73,9 @@ fn versions(top: &Path) {
 /// What is affected between A and B of [`versions`].
 const AFFECTED: [&str; 1] = ["p/user:SW-11 refines SYS-1 suspect"];
 
+/// What happens after B.
+type Later<'a> = Box<dyn Fn() + 'a>;
+
 fn back(top: &Path) {
     assert!(git(top, &["reset", "-q", "--hard", "B"]));
     assert!(git(top, &["clean", "-fdqx"]));
@@ -129,7 +132,7 @@ fn a_project_moved_or_gone_since_is_read_from_the_version() {
         let text = item(99, "sw", "Another.", &["refines base:1"]);
         write_file(&user, "sw.md", &into("p/own", text));
     };
-    let later: Vec<(&str, Box<dyn Fn() + '_>)> = vec![
+    let later: Vec<(&str, Later)> = vec![
         ("deleted", Box::new(gone)),
         (
             "deleted and no longer listed",
@@ -251,10 +254,11 @@ fn a_project_the_version_could_not_read_is_not_available() {
         }
         assert!(first[3].contains("not known: what changed in `p/user`"));
 
-        // Readable since.
+        // Readable since, added or not.
         write_file(&user, "tyr-model.yaml", &user_model("p/user"));
         let text = into("p/own", item(14, "sw", "Came.", &["refines base:1"]));
         write_file(&user, "later.md", &text);
+        same(&first, &told(&own), &format!("{what}, readable, not added"));
         assert!(git(top, &["add", "-A"]) && git(top, &["commit", "-qm", "later"]));
         same(&first, &told(&own), &format!("{what}, readable since"));
         std::fs::remove_dir_all(&user).unwrap();
@@ -378,4 +382,100 @@ fn a_project_moved_between_the_versions_is_read_at_both_places() {
     same(&first, &told(&own), "gone since");
     commit(top, "C");
     same(&first, &told(&own), "gone since, committed");
+}
+
+/// <tyr-item id="520b7da5-7c87-4bc0-a6df-0f3b5fb77ecf" type="integrationtest">
+/// A project that the version reached through a link inside the repository, one with a template and
+/// one whose `version` the model names are read from the version, and one first listed by the newer
+/// version is compared with what it was, when their folder is gone or changed since.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_templates_and_versions_of_then_are_followed() {
+    for what in [
+        "template",
+        "version",
+        "first listed",
+        "link",
+        "link further on",
+    ] {
+        if what.starts_with("link") && !cfg!(unix) {
+            continue;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let (top, own, user) = (d.path(), d.path().join("own"), d.path().join("user"));
+        versions(top);
+        // As A has it, what is tried is in both versions.
+        let again = |tag: &str, change: &dyn Fn()| {
+            assert!(git(top, &["checkout", "-q", tag]));
+            change();
+            assert!(git(top, &["add", "-A"]) && git(top, &["commit", "--allow-empty", "-qm", tag]));
+            assert!(git(top, &["tag", "-f", tag]));
+        };
+        let listed = |to: &str| swap(&own, "tyr-model.yaml", "../user}", to);
+        let change = || match what {
+            "template" => {
+                write_file(&user, "t/sw.j2", "{{ title }}\n");
+                swap(
+                    &user,
+                    "tyr-model.yaml",
+                    "name: sw, ",
+                    "name: sw, template: t/sw.j2, ",
+                );
+            }
+            "version" => listed("../user, version: A}"),
+            #[cfg(unix)]
+            "link" => {
+                std::fs::create_dir(top.join("libs")).unwrap();
+                std::os::unix::fs::symlink("../user", top.join("libs").join("user")).unwrap();
+                listed("../libs/user}");
+                // Found from the link, as they are listed.
+                swap(&user, "tyr-model.yaml", "../own", "../../own");
+                swap(&user, "tyr-model.yaml", "../far", "../../far");
+            }
+            #[cfg(unix)]
+            "link further on" => {
+                std::os::unix::fs::symlink(".", top.join("here")).unwrap();
+                listed("../here/user}");
+                swap(&user, "tyr-model.yaml", "../own", "../../own");
+            }
+            _ => {}
+        };
+        again("A", &|| {
+            change();
+            if what == "first listed" {
+                let lists = "externals:\n  - {id: p/user, path: ../user}\n";
+                swap(&own, "tyr-model.yaml", lists, "");
+            }
+        });
+        again("B", &change);
+        let first = told(&own);
+        assert_eq!(rows(&impact(&own, &TO_B)["affected"]), AFFECTED, "{what}");
+        if what == "first listed" {
+            assert!(first[3].contains("Inputs (1 project)"), "{}", first[3]);
+        }
+        let after = |how: &str| {
+            same(
+                &first,
+                &told(&own),
+                &format!("{what}, {how}, not committed"),
+            );
+            assert!(git(top, &["add", "-A"]) && git(top, &["commit", "-qm", how]));
+            same(&first, &told(&own), &format!("{what}, {how}"));
+            assert!(git(top, &["reset", "-q", "--hard", "B"]));
+        };
+        let more = item(15, "sw", "Later.", &["refines base:1"]);
+        write_file(&user, "more.md", &into("p/own", more));
+        after("an item more");
+        if what == "template" {
+            std::fs::rename(user.join("t/sw.j2"), user.join("t/other.j2")).unwrap();
+            swap(&user, "tyr-model.yaml", "t/sw.j2", "t/other.j2");
+            after("another template");
+        }
+        std::fs::rename(&user, top.join("client")).unwrap();
+        after("renamed");
+        std::fs::remove_dir_all(&user).unwrap();
+        after("gone");
+    }
 }

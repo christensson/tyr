@@ -1090,6 +1090,65 @@ impl Vcs for Git {
         Some((top, place))
     }
 
+    fn place_at(&self, rev: &str, place: &str) -> Result<Option<String>> {
+        let id = self.commit(rev)?;
+        let parts = |p: &str| p.split('/').rev().map(str::to_string).collect::<Vec<_>>();
+        // The names still to look for, the next one last.
+        let mut left = parts(place);
+        let mut at: Vec<String> = Vec::new();
+        let mut links = 0;
+        while let Some(name) = left.pop() {
+            match name.as_str() {
+                "" | "." => continue,
+                ".." => match at.pop() {
+                    Some(_) => continue,
+                    None => return Ok(None),
+                },
+                _ => {}
+            }
+            let tree = format!("{id}:{}", at.join("/"));
+            let out = self.run_raw(&["ls-tree", "-z", "--full-tree", &tree])?;
+            let listed = String::from_utf8_lossy(&out.stdout);
+            let entries = || listed.split('\0').filter_map(|l| l.split_once('\t'));
+            // As the system's file names are compared.
+            let alike = cfg!(any(windows, target_os = "macos"));
+            let same = |n: &str| alike && n.to_lowercase() == name.to_lowercase();
+            let Some((meta, found)) =
+                (entries().find(|(_, n)| *n == name)).or_else(|| entries().find(|(_, n)| same(n)))
+            else {
+                return Ok(None);
+            };
+            let found = found.to_string();
+            if !meta.starts_with("120000 ") {
+                at.push(found);
+                continue;
+            }
+            links += 1;
+            let link = [&at[..], &[found]].concat().join("/");
+            let Some(to) = self.read_from_top(&id, &link)?.filter(|_| links <= 40) else {
+                return Ok(None);
+            };
+            if Path::new(&to).has_root() || Path::new(&to).is_absolute() {
+                let Some((_, place)) = self.place(Path::new(&to)) else {
+                    return Ok(None);
+                };
+                at.clear();
+                left.extend(parts(&place));
+            } else {
+                left.extend(parts(&to));
+            }
+        }
+        Ok(Some(at.join("/")))
+    }
+
+    fn ignores(&self, path: &str) -> Result<bool> {
+        let Some(whole) = Git::find(&self.top()?)? else {
+            return Ok(false);
+        };
+        let out = whole.run_raw(&["check-ignore", "-q", "--", path])?;
+        Ok(out.status.success())
+    }
+
     fn held_in(&self) -> Option<&Path> {
         self.held.as_ref().map(|h| h.top.as_path())
     }

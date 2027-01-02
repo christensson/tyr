@@ -104,7 +104,7 @@ impl AtVersion {
         let across = Across::new(&*vcs, &now.model.root);
         let mut others = Vec::new();
         let mut externals = Vec::new();
-        for e in super::listed::listed(ws, &*vcs, (rev, &commit), &project.model)? {
+        for e in super::listed::listed(ws, &*vcs, (rev, &commit), &project.model, None)? {
             let version = super::named::of(&project.model, &e.id);
             let mut other = Other {
                 id: e.id.clone(),

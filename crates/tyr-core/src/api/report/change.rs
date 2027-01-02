@@ -275,7 +275,10 @@ pub(super) fn change(
     let base_rev = args.base.as_deref().expect("a change report has a base");
     let vcs = ws.vcs()?;
     let base_commit = vcs.show(base_rev)?.commit.id;
-    let base_at = version::at(ws, &*vcs, base_rev, args.head.is_none())?;
+    let base_at = match &head {
+        Some(h) => version::before(ws, &*vcs, base_rev, &h.ws)?,
+        None => version::at(ws, &*vcs, base_rev, true)?,
+    };
     r.notes.extend(base_at.notes.iter().cloned());
     if let (Some(_), Some(snap)) = (&head, &base_at.snapshot) {
         let model = &snap.project.model;

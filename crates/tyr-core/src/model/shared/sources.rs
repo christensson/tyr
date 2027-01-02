@@ -30,6 +30,11 @@ pub trait Sources {
 
     /// What says where that project is, right or wrong; `None` when nothing does.
     fn found_through(&self, declaring_root: &Path, decl: &ExternalDecl) -> Option<Source>;
+
+    /// Whether the model's template `path` is there.
+    fn has_template(&self, path: &Path) -> bool {
+        crate::store::is_file(path)
+    }
 }
 
 /// The model files read in one load, by path, so that a project read for its definitions
@@ -285,6 +290,16 @@ impl Sources for AtRevision<'_> {
 
     fn found_through(&self, declaring_root: &Path, decl: &ExternalDecl) -> Option<Source> {
         (self.repositories.live).found_through(self.real(declaring_root), decl)
+    }
+
+    fn has_template(&self, path: &Path) -> bool {
+        let vcs = self.repositories.vcs;
+        // Of a project whose folder need not be there, its version says it.
+        if vcs.held_in().is_none() || self.stands_for.is_some() {
+            return crate::store::is_file(path);
+        }
+        (vcs.place(&resolver::lexical(path)))
+            .is_some_and(|(_, p)| vcs.read_from_top(&self.rev, &p).is_ok_and(|t| t.is_some()))
     }
 }
 
