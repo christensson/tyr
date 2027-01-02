@@ -433,4 +433,35 @@ pub(crate) mod tests {
             stale.join("\n")
         );
     }
+
+    /// <tyr-item id="7aea7b66-bd93-489d-8147-fe6f2b4796e8" type="unittest">
+    /// The core reaches version control only in its module `vcs`: no other file of it runs a
+    /// program or names the git backend.
+    /// <tyr-link type="verifies" target="b4120430-c8e9-4653-b507-1af81f6a7b01"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn version_control_only_through_its_trait() {
+        let of_git = ["Command", "command_outside_repository", "Git"];
+        let (mut found, mut own) = (Vec::new(), 0);
+        for (rel, text) in core_sources() {
+            let code = code_only(&text);
+            for (n, line) in code.lines().enumerate() {
+                // The model's `vcs: git`, which names no backend.
+                let line = line.replace("VcsKind::Git", "");
+                let mut words = line.split(|c: char| !c.is_alphanumeric() && c != '_');
+                if !words.any(|w| of_git.contains(&w)) {
+                    continue;
+                }
+                match rel.starts_with("vcs/") {
+                    true => own += 1,
+                    false => found.push(format!("{rel}:{}: {}", n + 1, line.trim())),
+                }
+            }
+        }
+        assert!(own > 0);
+        assert!(
+            found.is_empty(),
+            "outside of crate::vcs (ADR 0007): {found:#?}"
+        );
+    }
 }

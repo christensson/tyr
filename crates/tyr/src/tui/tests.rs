@@ -12060,7 +12060,7 @@ const PEDAL_ITEMS: &str = concat!(
 /// A key typed for an item that is not offered never chooses another: the link picker
 /// says that it is obsolete, of a type the link may not go to or the item itself, Go to
 /// that it is obsolete, and a key no item has chooses nothing until the user does.
-/// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+/// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_key_not_offered_chooses_nothing() {
