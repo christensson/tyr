@@ -2114,8 +2114,8 @@ pub(crate) fn starts_with(block: &str, prefix: &str) -> bool {
 /// A block's sentences: it is split after `.`, `!` or `?`, and what closes around it (emphasis,
 /// a bracket, a quote, a footnote's mark), followed by a space or its end, but not after an
 /// abbreviation (`e.g.`, `i.e.`, `cf.`). Where that is less sure, behind what closes and after a
-/// number or a file's name (`0.5.`, `a.yaml.`), only before a word that starts with no small
-/// letter: `shows "Stop." and`, `meets 4.1. and`.
+/// number or a file's name (`0.5.`, `a.yaml.`), only before a word with a capital first and small
+/// letters after it: not `shows "Stop." and`, `meets 4.1. and`, `shows "Ready?" ASCII text`.
 fn sentences(block: &str) -> Vec<&str> {
     const SHORT: [&str; 8] = [
         "cf.", "etc.", "approx.", "vs.", "no.", "fig.", "resp.", "incl.",
@@ -2184,13 +2184,16 @@ fn is_abbreviation(word: &str) -> bool {
     let parts: Vec<&str> = own.unwrap_or_default().split_terminator('.').collect();
     let short =
         |p: &&str| (1..=2).contains(&p.chars().count()) && p.chars().all(char::is_alphabetic);
-    parts.len() > 1 && parts.iter().all(|p| short(&p))
+    parts.len() > 1 && parts.iter().all(short)
 }
 
-/// Whether the text behind a mark goes on with a small letter, as no sentence starts.
+/// Whether the text behind a mark that may end no sentence goes on with this one: it does unless
+/// a capital starts its next word, and no acronym or number (`shows "Ready?" ASCII text`).
 fn goes_on(rest: &str) -> bool {
-    let next = rest.trim_start_matches(|c: char| c == ' ' || OPENING.contains(&c));
-    next.starts_with(char::is_lowercase)
+    let word = rest.trim_start_matches([' ', '*', '_']);
+    let mut word = word.chars();
+    !(word.next().is_some_and(char::is_uppercase)
+        && word.next().is_none_or(|c| c.is_lowercase() || c == ' '))
 }
 
 /// A sentence's first words, to name it in a message.
@@ -3127,7 +3130,7 @@ mod tests {
             for next in [
                 "The pump shall stop.",
                 "**The** pump shall stop.",
-                "3 pumps shall stop.",
+                "A pump shall stop.",
             ] {
                 let text = format!("{first} {next}");
                 assert_eq!(sentences(&text).last(), Some(&next), "{text}");
@@ -3141,6 +3144,11 @@ mod tests {
             "It shall log, e.g. Errors, (i.e. All), at 5 p.m. UTC, z.B. Fehler, Ph.D. Work.",
             "It shall log (see fig. 3, etc.) and stop.",
             "It shall log a.b at 1.5 s and 0.5.",
+            "It shall show \"Fault!\" (F-12) and shall log.",
+            "It shall show \"Wait...\" 3 times and shall log.",
+            "It shall show \"Ready?\" ASCII text and shall log.",
+            "It shall use the (min.) T1 and shall log.",
+            "Es soll „Halt!“ 3 mal zeigen und soll es loggen.",
             "It shall log.[^1 X",
         ] {
             assert_eq!(sentences(one), [one]);

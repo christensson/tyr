@@ -17,7 +17,7 @@ use serde_saphyr::Spanned;
 use crate::Result;
 use crate::check::Coverage;
 use crate::diagnostic::{Code, Diagnostic, Severity, suggestion};
-use crate::graph::{ItemRef, Member, World};
+use crate::graph::{ItemRef, World};
 use crate::model::Model;
 
 mod conflict;
@@ -589,7 +589,7 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
                 item: None,
                 closed: None,
                 message: format!(
-                    "known gaps: no rule asks for '{}'{}; correct this line, or delete the entry \
+                    "{OF_THE_ENTRY}no rule asks for '{}'{}; correct this line, or delete the entry \
                      and its {}",
                     e.missing.words(),
                     nearest(model, rules, &e.missing),
@@ -601,16 +601,16 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
         for (k, l) in e.items.iter().enumerate() {
             let mut say = |item: Option<ItemRef>, closed: bool, why: &str| {
                 // An item that is there is named beside the message.
-                let named = match item {
-                    Some(_) => String::new(),
-                    None => format!(" of {}", crate::scan::short_id(&l.id)),
+                let gap = match item {
+                    Some(_) => "known gap".to_string(),
+                    None => of_no_item(&l.id),
                 };
                 out.push(Stale {
                     line: l.line,
                     item,
                     closed: closed.then_some((n, k)),
                     message: format!(
-                        "known gap{named} '{}': {why}; {}",
+                        "{gap} '{}': {why}; {}",
                         e.missing.words(),
                         match closed {
                             true => "`tyr check --fix` takes it off the list",
@@ -802,21 +802,36 @@ pub(crate) fn problems(w: &World, rules: &[Coverage]) -> Vec<Diagnostic> {
 /// another one's. One that is gone or another project's is in none of them. What is wrong with an
 /// entry itself, or with the model, always.
 pub(crate) fn told_within(w: &World, d: &Diagnostic, within: impl Fn(&str) -> bool) -> bool {
-    let Member { project, graph } = w.own();
+    let project = w.own().project;
     let entries = &project.model.known_gaps.entries;
-    // Of an entry whose rule is gone no item is named; its items may stand on its line.
-    if d.code != Code::StaleKnownGap || d.item.is_none() && entries.iter().any(|e| e.line == d.line)
-    {
+    // Several items may stand on one line, and their entry too: the finding says which it means.
+    if d.code != Code::StaleKnownGap || d.message.starts_with(OF_THE_ENTRY) {
         return true;
     }
-    let listed = (entries.iter().flat_map(|e| &e.items)).filter(|l| l.line == d.line);
-    listed.into_iter().any(|l| match &l.project {
-        Some(p) => w.index_of(p).is_none(),
-        None => (graph.by_id.get(&l.id)).is_some_and(|&i| {
-            let named = name(w, ItemRef::local(i));
-            d.item.as_ref().is_none_or(|n| *n == named) && within(&project.items[i].file)
-        }),
+    let found = Accepted::new(w).found;
+    let mut listed = (entries.iter().zip(&found)).flat_map(|(e, f)| e.items.iter().zip(f));
+    listed.any(|(l, r)| {
+        let meant = l.line == d.line
+            && match (&d.item, r) {
+                (Some(named), Some(r)) => *named == name(w, *r),
+                (None, None) => d.message.starts_with(&of_no_item(&l.id)),
+                _ => false,
+            };
+        meant
+            && match (&l.project, r) {
+                (Some(p), _) => w.index_of(p).is_none(),
+                (None, Some(r)) => within(&project.items[r.item].file),
+                (None, None) => false,
+            }
     })
+}
+
+/// How a finding about an entry itself starts, not about one of its items.
+const OF_THE_ENTRY: &str = "known gaps: ";
+
+/// How a finding about an item that is not there starts: one that is there is named beside it.
+fn of_no_item(id: &str) -> String {
+    format!("known gap of {}", crate::scan::short_id(id))
 }
 
 /// What `check --fix` takes out of the list: each item with its reason, `R-4 (bench comes in May)`,

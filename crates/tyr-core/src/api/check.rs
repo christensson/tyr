@@ -25,7 +25,7 @@ pub struct CheckArgs {
     /// without them.
     #[serde(default)]
     pub strict: bool,
-    /// Only diagnostics in these files, directories or globs (model errors always).
+    /// Only diagnostics in these files, directories or globs (mistakes of model and known gaps always).
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,

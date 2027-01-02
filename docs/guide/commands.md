@@ -300,7 +300,8 @@ tags with code between them anew is left out, with such a note ([in source files
   in a block or within a line, HTML comments and text inside alerts such as `> [!NOTE]` do not
   count: a `shall` that stands only there is reported as missing. A sentence ends at `.`, `!` or `?`,
   also inside closing emphasis, brackets or quotes and after a number (`below 0.5. The pump shall …`);
-  not after an abbreviation (`e.g.`), nor, where it is less sure, before a small letter.
+  not after an abbreviation (`e.g.`), nor, where it is less sure, unless a word
+  with a capital first follows (`The`, not `and`, `3` or `ASCII`).
 
 Check in the [terminal UI](terminal-ui.md#check) and the [web UI](web-ui.md#check) lists what
 `--strict` reports beyond `tyr check` in a group of its own, **Only with --strict**. Without

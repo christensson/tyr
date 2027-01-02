@@ -1706,6 +1706,24 @@ fn outdated_gaps_of_other_files_fail_no_check_of_a_file() {
     assert_eq!(told(&["b.md", "t.md"]), (vec![], true));
     assert_eq!(told(&["a.md"]), (vec![5], false));
     assert_eq!(told(&["tyr-known-gaps.yaml", "b.md"]), (vec![5, 6], false));
+    // On one line, each is told for itself.
+    for list in [
+        format!(
+            "  - missing: {closed}\n    reason: Later.\n    items: [{}, {}]\n",
+            id(1),
+            id(9)
+        ),
+        format!(
+            "  - {{missing: {closed}, reason: Later., items: [{}, {}]}}\n",
+            id(1),
+            id(9)
+        ),
+    ] {
+        write("tyr-known-gaps.yaml", &format!("gaps:\n{list}"));
+        assert_eq!(told(&[]).0.len(), 2);
+        assert_eq!(told(&["a.md"]).0.len(), 1);
+        assert_eq!(told(&["b.md"]), (vec![], true));
+    }
     // What is wrong with an entry itself: its rule, its project; and with the whole list.
     let other = format!("demo/none:{}", id(1));
     let list = gaps("incoming checks from test", &[id(1)]) + &gaps(closed, &[other]);

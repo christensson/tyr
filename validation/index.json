@@ -3579,7 +3579,7 @@
         "unknown-item-type",
         "unknown-link-type"
       ],
-      "hash": "0fa61204a89a3de0",
+      "hash": "222d0d0a599998c9",
       "id": "4501c9cd-14c4-4059-952f-e9c84516d537",
       "key": "SW-CHECK-1",
       "title": "Validation",
@@ -3765,7 +3765,7 @@
         "wording-code",
         "wording-sentence-ends"
       ],
-      "hash": "9e4ebbec40472c2a",
+      "hash": "db819e21da851c14",
       "id": "693c78c2-335f-498c-b2c8-ce229464651c",
       "key": "SW-CHECK-19",
       "title": "Wording rules per item type",
