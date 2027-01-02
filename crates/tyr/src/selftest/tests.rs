@@ -28,6 +28,24 @@ fn report(results: Results) -> Report {
     }
 }
 
+/// The shell script `name` in `dir` that does `body`, written by another process: a program that
+/// this one holds open for writing cannot be started, and a child that another test starts
+/// meanwhile would hold it too.
+#[cfg(unix)]
+fn program(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let made = Command::new("sh")
+        .args([
+            "-c",
+            "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+        ])
+        .args(["sh", name, body])
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    dir.join(name)
+}
+
 /// <tyr-item id="503b8ce4-1273-483e-a42d-39c785a8fd9b" type="unittest">
 /// The comparison of the self-test: reports equal but for the order of their keys
 /// agree; a report with one line changed differs in that report only, its lines shown
@@ -471,21 +489,7 @@ fn a_fix_that_leaves_or_changes_more_is_wrong() {
 fn only_a_git_that_fails_at_all_is_a_reason() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();
-    // Written by another process: a program that this one holds open for writing cannot be
-    // started, and a child that another test starts meanwhile would hold it too.
-    let program = |name: &str, body: &str| {
-        let made = Command::new("sh")
-            .args([
-                "-c",
-                "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 755 \"$1\"",
-            ])
-            .args(["sh", name, body])
-            .current_dir(dir)
-            .status()
-            .unwrap();
-        assert!(made.success());
-        dir.join(name)
-    };
+    let program = |name: &str, body: &str| program(dir, name, body);
     let said = |git: &Path, args: &[&str]| {
         let e = change::git_of(git, dir, args).unwrap_err();
         verdict_of(&[Err(format!("{e:#}")), Err(format!("{e:#}"))])
@@ -622,4 +626,73 @@ fn a_finished_run_is_written_and_told() {
     let printed = written(&untested, None, None, Format::Text).unwrap();
     assert!(printed.starts_with(&start) && printed.contains("\n## Cases\n"));
     assert!(printed.ends_with(&end), "{printed}");
+}
+
+/// <tyr-item id="a4a147d2-465e-49d0-8ef0-1126685ef970" type="unittest" runs_on="linux, macos">
+/// A tyr that gives every report as expected but always ends with exit status 0 fails each kind of
+/// case that expects another one (check, a change, links reviewed in an earlier version, a run on
+/// another commit), and one whose `check --fix` takes nothing away fails the case whose
+/// diagnostic it should. Without git only the first kind is tried.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_tyr_that_always_exits_0_fails_the_cases() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    // Stands in for tyr: it gives the report kept beside it for the command.
+    let env = Env {
+        exe: program(dir, "tyr", "cat \"${0%/*}/$1.json\""),
+        config: dir.join("config.yml"),
+        runtime: dir.join("runtime"),
+        state: dir.join("state"),
+        processes: Default::default(),
+    };
+    let wrong = |name: &str, expected: Value| {
+        for (command, report) in expected.as_object().unwrap() {
+            std::fs::write(dir.join(format!("{command}.json")), report.to_string()).unwrap();
+        }
+        let files = [
+            ("expected.json", expected.to_string()),
+            ("base/tyr-model.yaml", String::new()),
+            ("tyr-model.yaml", String::new()),
+            ("a.log", "x\n".to_string()),
+        ];
+        let files = files.map(|(f, text)| (f.to_string(), text.into_bytes()));
+        let case = Case::from_files(name, files.to_vec(), false).unwrap();
+        let ran = run_case(&env, &case, &dir.join("runs").join(name));
+        ran.map(|(wrong, _)| wrong).map_err(|e| format!("{e:#}"))
+    };
+    let fixed = tyr_core::diagnostic::FIXED_BY_CHECK[0].as_str();
+    let found = json!([{"code": fixed, "message": "an item"}]);
+    let plain = json!({"check": {"ok": false, "diagnostics": found}, "coverage": {}, "info": {}});
+    let left = format!("check --fix: \"{fixed}\" is still reported: \"an item\"");
+    let want = vec!["check: exit status 0, expected 1".to_string(), left];
+    assert_eq!(wrong("plain", plain), Ok(want));
+    let error = json!({"error": "no such revision"});
+    for (name, expected, want) in [
+        (
+            "report-change-x",
+            json!({"report": error, "since": error}),
+            vec![
+                "report: exit status 0, expected 2",
+                "since: exit status 0, expected 2",
+            ],
+        ),
+        (
+            "review-x",
+            json!({"args": ["--strict"], "review": {"links": [{"state": "suspect"}]}}),
+            vec!["review: exit status 0, expected 1"],
+        ),
+        (
+            "events-change-x",
+            json!({"args": ["--events", "a.log"], "events": {"ok": false}, "report": {}}),
+            vec!["events: exit status 0, expected 1"],
+        ),
+    ] {
+        match wrong(name, expected) {
+            Err(e) if e.starts_with(built::NOT_RUN) => return,
+            wrong => assert_eq!(wrong, Ok(want.iter().map(|w| w.to_string()).collect())),
+        }
+    }
 }

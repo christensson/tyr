@@ -209,7 +209,12 @@ fn self_test_passes_on_this_binary() {
 /// </tyr-item>
 #[test]
 fn self_test_refuses_a_work_tree() {
-    for name in [".git", "tyr-model.yaml", "tyr-projects.yml"] {
+    for name in [
+        ".git",
+        "tyr-model.yaml",
+        "tyr-index.yaml",
+        "tyr-projects.yml",
+    ] {
         let t = tempfile::tempdir().unwrap();
         let dir = real_path(t.path());
         match name {
