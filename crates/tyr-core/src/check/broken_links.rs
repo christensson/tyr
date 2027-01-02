@@ -221,12 +221,14 @@ fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String 
     let Some(e) = edit else {
         return by_hand();
     };
-    let old = quoted(&format!("{}{}{}", e.before, b.lead.written, e.after));
-    let new = quoted(&format!("{}{new}{}", e.before, e.after));
+    let old = format!("{}{}{}", e.before, b.lead.written, e.after);
+    let old = crate::shell::option("--replace", &old, posix_quoted);
+    let new = format!("{}{new}{}", e.before, e.after);
+    let new = crate::shell::option("--with", &new, posix_quoted);
     // A name that begins with `-` stands behind the options.
     let change = |command: &str, name: &str, line: &str| {
         let word = command_word(name);
-        let options = crate::words!("{}--replace {} --with {}", line, old, new);
+        let options = crate::words!("{}{} {}", line, old, new);
         match name.starts_with('-') {
             true => crate::hint!("mend it with `tyr {} {} -- {}`", command, options, word),
             false => crate::hint!("mend it with `tyr {} {} {}`", command, word, options),
@@ -243,10 +245,6 @@ fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String 
 
 /// `text` in quotes: it holds parentheses, brackets or quotes. In double ones where that needs no
 /// `\\`, which would be no part of the text over MCP.
-fn quoted(text: &str) -> crate::shell::Word {
-    crate::shell::word(text, posix_quoted)
-}
-
 fn posix_quoted(text: &str) -> String {
     if text.contains('\'') && !text.contains(['"', '$', '`', '\\', '!']) {
         return format!("\"{text}\"");

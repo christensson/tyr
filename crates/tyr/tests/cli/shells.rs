@@ -128,7 +128,8 @@ fn shells_hand_over_the_words_shown() {
         for title in [option, flag] {
             let line = tyr_core::words!("tyr set R-1 {} {}", title, of_text);
             // `--title -a.b` would be two flags, in any shell.
-            let two_flags = word.starts_with('-') && title == option;
+            let apart = title.text().is_some_and(|t| t.starts_with("--title "));
+            let two_flags = word.starts_with('-') && apart;
             let Some(line) = line.text().filter(|_| !two_flags) else {
                 continue;
             };

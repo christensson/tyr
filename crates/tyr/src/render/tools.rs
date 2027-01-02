@@ -94,13 +94,15 @@ fn plainly(words: &[String]) -> String {
 }
 
 /// Whether `cmd` has a word as only Windows' shells need it: a flag within the quotes, or quotes that
-/// begin within a word.
+/// begin within a word, or nothing after `=`.
 fn for_windows(cmd: &str) -> bool {
     let mut quote = None;
     let mut before = ' ';
     cmd.contains("\"--")
+        || cmd.ends_with('=')
         || cmd.chars().any(|c| {
-            let within = c == '"' && quote.is_none() && before != ' ';
+            let within =
+                quote.is_none() && ((c == '"' && before != ' ') || (c == ' ' && before == '='));
             match quote {
                 Some(q) if q == c => quote = None,
                 // An example in tyr's own text may have single ones.

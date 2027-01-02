@@ -1550,6 +1550,10 @@ mod tests {
                 "`tyr -C C\":\\my \"$\"a\" check`",
                 "`tyr_check` on `tyr -C C\":\\my \"$\"a\" mcp`",
             ),
+            (
+                "`tyr set A-1 --text= --check`",
+                "`tyr_set (A-1, text: \"\", check: true)`",
+            ),
             (r"`tyr -C d:\ check`", r"`tyr_check` on `tyr -C d:\ mcp`"),
             (
                 "`tyr known-gaps --add A-1 --reason=\"costs \"$\"5\"`",

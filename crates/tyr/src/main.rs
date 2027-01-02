@@ -1824,7 +1824,7 @@ fn command_elsewhere(args: &[String]) -> Word {
                 out.push("--".into());
                 out.extend(it.by_ref().map(|w| shell_word(w)));
             }
-            _ => out.push(shell_word(a)),
+            _ => push_word(&mut out, a),
         }
     }
     Word::all(&out)
@@ -1833,6 +1833,19 @@ fn command_elsewhere(args: &[String]) -> Word {
 /// `w` as one word for a shell: as it is, or in quotes.
 fn shell_word(w: &str) -> Word {
     shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%"))
+}
+
+/// `w` after the words `out`: with `=` behind the flag before it where it has no form by itself.
+fn push_word(out: &mut Vec<Word>, w: &str) {
+    let word = shell_word(w);
+    let last = out.last().and_then(Word::text);
+    let flag = last.filter(|f| f.len() > 2 && f.starts_with("--") && !f.contains('='));
+    let joined =
+        (flag.filter(|_| word.text().is_none())).map(|f| shell::joined(f, w, str::to_string));
+    match joined {
+        Some(joined) => *out.last_mut().expect("the flag") = joined,
+        None => out.push(word),
+    }
 }
 
 /// `args`, each query as a command shown holds it ([`shell::query`]).
@@ -1853,7 +1866,8 @@ fn with_queries(args: impl Iterator<Item = String>) -> Vec<String> {
 fn as_given() -> Word {
     let args = std::env::args_os().skip(1);
     let args = with_queries(args.map(|a| a.to_string_lossy().into_owned()));
-    let given: Vec<Word> = args.iter().map(|a| shell_word(a)).collect();
+    let mut given: Vec<Word> = Vec::new();
+    args.iter().for_each(|a| push_word(&mut given, a));
     tyr_core::words!("tyr {}", Word::all(&given))
 }
 
@@ -3150,19 +3164,19 @@ fn query_hint(ws: &Workspace, paths: &[String], asks: Asks) -> Result<()> {
             .iter()
             .any(|t| p.contains(t));
         if looks_like_query && !ws.locate(p).exists() {
-            let query = shell::word(&shell::query(p), |p| shell::single_quoted(p, ""));
+            let query = shell::option("-q", &shell::query(p), |p| shell::single_quoted(p, ""));
             let hint = match asks {
                 Asks::Query => match query.text() {
-                    Some(query) => format!("To filter with a query, use -q {query}"),
+                    Some(query) => format!("To filter with a query, use {query}"),
                     None => format!("To filter with a query, use -q. {}", shell::NO_COMMAND),
                 },
                 Asks::Changes => tyr_core::hint!(
-                    "This command takes no query; `tyr diff -q {}` shows what changed in \
+                    "This command takes no query; `tyr diff {}` shows what changed in \
                      the items it finds",
                     query
                 ),
                 Asks::Nothing => tyr_core::hint!(
-                    "This command takes no query; `tyr list -q {}` lists the items it finds",
+                    "This command takes no query; `tyr list {}` lists the items it finds",
                     query
                 ),
             };

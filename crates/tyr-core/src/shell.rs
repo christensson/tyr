@@ -52,14 +52,14 @@ pub struct Word(Option<String>);
 
 /// Why there is no command, as a sentence: for a place that goes on with what to do instead. It is
 /// true of every text that [`windows_word`] has no form for.
-pub const WHY_NO_COMMAND: &str = "No command is shown: cmd.exe and the versions of PowerShell do not read a name or text in it alike, as with a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places.";
+pub const WHY_NO_COMMAND: &str = "No command is shown: cmd.exe and the versions of PowerShell do not read a name or text in it alike: one that is empty, or has a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places.";
 
 /// [`WHY_NO_COMMAND`], with what to do instead.
-pub const NO_COMMAND: &str = "No command is shown: cmd.exe and the versions of PowerShell do not read a name or text in it alike, as with a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places. Use the terminal UI or the web UI for it.";
+pub const NO_COMMAND: &str = "No command is shown: cmd.exe and the versions of PowerShell do not read a name or text in it alike: one that is empty, or has a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places. Use the terminal UI or the web UI for it.";
 
 /// What [`hint!`](crate::hint) writes for a command in backticks that there is none of: it stands
 /// wherever the command would in a sentence.
-pub const NOT_SHOWN: &str = "a command that is not shown (cmd.exe and the versions of PowerShell do not read a name or text in it alike, as with a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places; the terminal UI and the web UI need none)";
+pub const NOT_SHOWN: &str = "a command that is not shown (cmd.exe and the versions of PowerShell do not read a name or text in it alike: one that is empty, or has a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places; the terminal UI and the web UI need none)";
 
 /// A text in tyr's own code, never one that a user wrote.
 impl From<&'static str> for Word {
@@ -292,11 +292,15 @@ fn windows_joined(flag: &str, value: &str) -> Word {
 }
 
 /// `flag value` of a command, `posix` writing the value; on Windows `flag=value` where the value by
-/// itself has no form: an empty one, or one that begins with what has to stand in quotes.
+/// itself has no form (`--query=` for `-q`): an empty one, or one that begins with what has to stand in quotes.
 pub fn option(flag: &str, value: &str, posix: impl FnOnce(&str) -> String) -> Word {
     let value_word = word(value, posix);
-    match value_word.text().is_none() && flag.starts_with("--") {
-        true => windows_joined(flag, value),
+    let long = match flag {
+        "-q" => "--query",
+        flag => flag,
+    };
+    match value_word.text().is_none() && long.starts_with("--") {
+        true => windows_joined(long, value),
         false => crate::words!("{flag} {}", value_word),
     }
 }
@@ -428,7 +432,10 @@ fn is_read(text: &str) -> bool {
     match text.starts_with('$') {
         // No variable is called so; `'` ends the pattern of a query.
         true => !(rest.is_empty() || rest.starts_with([' ', '\'', '.', ',', ';', ')', '/', '\\'])),
-        false => rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') && rest.contains('%'),
+        false => {
+            // With `%NAME:a=b%` the other `%` may stand in a later word.
+            rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') && rest.contains(['%', ':'])
+        }
     }
 }
 
@@ -532,13 +539,20 @@ fn windows_command(command: &str) -> Word {
         match crate::api::events::results::posix_words(word).as_deref() {
             Ok([w]) if word.contains(['"', '\'']) => {
                 let flag = out.trim_end().rsplit(' ').next().unwrap_or_default();
-                let of_query = matches!(flag, "-q" | "--query");
-                let query = of_query.then(|| windows_query(w)).flatten();
+                let query = match w.strip_prefix("--query=") {
+                    _ if matches!(flag, "-q" | "--query") => windows_query(w),
+                    Some(q) => windows_query(q).map(|q| format!("--query={q}")),
+                    None => None,
+                };
                 let w = query.as_deref().unwrap_or(w);
+                let long = match flag {
+                    "-q" => "--query",
+                    flag => flag,
+                };
                 match windows_word(w).text() {
                     Some(w) => out.push_str(w),
-                    None if flag.starts_with("--") && flag.len() > 2 && !flag.contains('=') => {
-                        let Some(joined) = windows_joined(flag, w).0 else {
+                    None if long.starts_with("--") && long.len() > 2 && !long.contains('=') => {
+                        let Some(joined) = windows_joined(long, w).0 else {
                             return Word(None);
                         };
                         out.truncate(out.trim_end().len() - flag.len());

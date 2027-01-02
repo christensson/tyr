@@ -525,10 +525,10 @@ fn changed_between(
 fn model_changed_words(ws: &Workspace, base: &str, head: Option<&str>) -> String {
     let mut command = crate::words!("{} diff", super::review::tyr_here(ws));
     if base != "HEAD" || head.is_some() {
-        command = crate::words!("{} --base {}", command, crate::api::command_word(base));
+        command = crate::words!("{} {}", command, crate::api::option_word("--base", base));
     }
     if let Some(head) = head {
-        command = crate::words!("{} --head {}", command, crate::api::command_word(head));
+        command = crate::words!("{} {}", command, crate::api::option_word("--head", head));
     }
     crate::hint!("The model changed: `{}` shows how", command)
 }

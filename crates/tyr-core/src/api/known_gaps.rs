@@ -416,10 +416,8 @@ pub(super) fn opened_again(ws: &Workspace, chosen: &dyn Fn(ItemRef) -> bool) -> 
             let words: Vec<crate::shell::Word> =
                 names.iter().map(|n| super::command_word(n)).collect();
             let flag = match &missing {
-                Missing::Link { links, .. } => {
-                    crate::words!("--rule {}", super::command_word(&links[0]))
-                }
-                Missing::Field(f) => crate::words!("--field {}", super::command_word(f)),
+                Missing::Link { links, .. } => super::option_word("--rule", &links[0]),
+                Missing::Field(f) => super::option_word("--field", f),
             };
             let reason = &before.entries[entry].reason;
             crate::hint!(

@@ -15,7 +15,7 @@ and tyr can't know in which. The two share little:
   without a `\`; PowerShell 7.3 and later build a list of arguments, and a quote arrives as one. So no
   word of PowerShell that holds one reaches a program alike from both. 5.1 also loses an empty word, and
   the quote that it puts after a word with a space is escaped by a `\` at the word's end.
-- `cmd.exe` replaces `%NAME%` also in quotes.
+- `cmd.exe` replaces `%NAME%` and `%NAME:a=b%` also in quotes, the latter over several words.
 
 ## Decision
 

@@ -484,6 +484,14 @@ fn a_broken_link_no_command_changes_names_its_line() {
         )),
         "{one:?}"
     );
+    // Two `%`, which `cmd.exe` could take for a variable.
+    let text = text.replace("it's.md", "my%20old%20name.md");
+    write_file(d.path(), "a.md", &text);
+    let one = told(d.path());
+    let command = "--replace '(my%20old%20name.md)' --with '(PATH)'";
+    let command = tyr_core::shell::command_here(command);
+    assert!(one[0].contains(&command), "{one:?}");
+    assert!(!one[0].contains(tyr_core::shell::NOT_SHOWN), "{one:?}");
 }
 
 /// <tyr-item id="d3e8a1b5-90c7-4f26-8b4d-5e7f1a2c6d93" type="integrationtest">

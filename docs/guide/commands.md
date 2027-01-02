@@ -105,8 +105,8 @@ shell: a name, path or text that the shell would read otherwise is in quotes. On
 written so that `cmd.exe`, Windows PowerShell and PowerShell 7 all read it: words in double quotes, with
 a character that one of them would read in those between two quoted parts
 (`tyr set SW-1 --title="costs "$"5"`), and the strings of a query in single quotes. Some words can't be
-written for all three: one with a line break, a double or curly quote, a backtick or `$$`, or one with a
-space that ends in `\`. A sentence then stands in the place of the command (in JSON `null`). Use the
+written for all three: one with a line break, a double or curly quote, a backtick or `$$`, one with a
+space that ends in `\`, and some that begin with a sign and stand by themselves. A sentence then stands in the place of the command (in JSON `null`). Use the
 terminal UI or the web UI there.
 
 **Refusing a change made meanwhile.** Commands that change an item, a document or the model

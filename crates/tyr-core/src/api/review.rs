@@ -366,7 +366,7 @@ pub fn to_these(ws: &Workspace, items: &[usize], link_type: Option<&str>) -> Opt
     }
     // `--to` takes one item: with more, the whole list, grouped by what changed.
     if let [one] = out.items.as_slice() {
-        out.command = crate::words!("tyr review --list --to {}", super::command_word(one));
+        out.command = crate::words!("tyr review --list {}", super::option_word("--to", one));
     }
     (!out.items.is_empty()).then_some(out)
 }
@@ -1322,7 +1322,8 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)
             // `--link` is left out: a link type of this project's model is not the other's.
             let there = |project: &str, name: &str| {
                 let to = (review.to.as_deref()).map_or(Word::default(), |t| {
-                    crate::words!(" --to {}", super::name_word(&target_there(ws, t, project)))
+                    let to = target_there(ws, t, project);
+                    crate::words!(" {}", crate::shell::option("--to", &to, super::posix_name))
                 });
                 crate::hint!(
                     "review it there (`{} review {}{}`)",

@@ -1259,10 +1259,9 @@ fn left_out_result<'a>(ws: &Workspace, paths: &'a [String]) -> Option<&'a str> {
 /// The refusal of `left`, a file without items given beside the files of `events`, with the
 /// commands that read them all.
 fn take_as_events(events: &[String], left: &str, name: &str) -> String {
-    let word = super::command_word;
     let command = |files: &[&str]| -> Word {
         let all: Vec<Word> = (files.iter())
-            .map(|f| crate::words!("--events {}", word(f)))
+            .map(|f| super::option_word("--events", f))
             .collect();
         crate::words!("tyr {name} {}", Word::all(&all))
     };

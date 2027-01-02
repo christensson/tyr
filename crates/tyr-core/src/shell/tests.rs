@@ -11,10 +11,14 @@ fn expanded(line: &str) -> String {
     while let Some(at) = rest.find('%') {
         out.push_str(&rest[..at]);
         rest = &rest[at + 1..];
-        let value = (rest.find('%'))
-            .and_then(|end| Some((end, VARIABLES.iter().find(|(n, _)| *n == &rest[..end])?)));
+        let value = rest.find('%').and_then(|end| {
+            // `%NAME:a=b%` has each `a` in the value replaced; which matters not.
+            let (name, change) = rest[..end].split_once(':').unwrap_or((&rest[..end], "="));
+            let (_, v) = VARIABLES.iter().find(|(n, _)| *n == name)?;
+            change.contains(['=', '~']).then_some((end, v))
+        });
         match value {
-            Some((end, (_, v))) => {
+            Some((end, v)) => {
                 out.push_str(v);
                 rest = &rest[end + 1..];
             }
@@ -189,6 +193,11 @@ fn windows_shells_read_the_word_written() {
             return;
         };
         assert_eq!(value.unwrap(), format!("--flag {word}"));
+        // A `%` here ends no variable begun there.
+        let line = format!("{word} \"a=b 5 %\"");
+        if let Some(wrong) = misread(&line, &[w, "a=b 5 %"]) {
+            panic!("{w}: {wrong}");
+        }
         let line = format!("{word} -t {word} end");
         if let Some(wrong) = misread(&line, &[w, "-t", w, "end"]) {
             panic!("{w}: {wrong}");
@@ -209,6 +218,8 @@ fn windows_shells_read_the_word_written() {
         r"C:\My reqs\",
         r#"a\"b\\"#,
         "HEAD^",
+        "at %x: y",
+        "(my%20file%20name.md)",
         "-a.b",
         "--%",
         "@{u}",
@@ -217,8 +228,8 @@ fn windows_shells_read_the_word_written() {
         check(w);
     }
     let alphabet = [
-        'a', 'x', '_', ' ', '"', '\'', '$', '`', '%', '&', '|', '\\', '-', '@', '~', '^', '“', '.',
-        ';', '(', '>', ',', '#', 'é', '1',
+        'a', 'x', '_', ':', ' ', '"', '\'', '$', '`', '%', '&', '|', '\\', '-', '@', '~', '^', '“',
+        '.', ';', '(', '>', ',', '#', 'é', '1',
     ];
     let mut words = vec![String::new()];
     for _ in 0..4 {
@@ -329,6 +340,8 @@ fn a_query_for_windows_has_single_quotes() {
         assert_eq!(windows_query(text), None, "{text}");
         assert_eq!(as_on_windows(|| query_word(text)).text(), None, "{text}");
     }
+    let short = as_on_windows(|| option("-q", "(a == '$x')", str::to_string));
+    assert_eq!(short, "--query=\"(a == '\"$\"x')\"");
     if !cfg!(windows) {
         assert_eq!(query_word("a == \"b\""), "--query 'a == \"b\"'");
     }
@@ -384,6 +397,15 @@ fn an_expected_command_serves_windows_too() {
         ("-q 'a == \"b\"'", "-q \"a == 'b'\""),
         ("--reason=\"a b\"", "\"--reason=a b\""),
         ("--text '' -C d", "--text= -C d"),
+        (
+            "--replace '(my%20file%20b.md)'",
+            "--replace=\"(my\"%\"20file%20b.md)\"",
+        ),
+        ("--query='a == \"b\"'", "\"--query=a == 'b'\""),
+        (
+            "tyr list -q '(a == \"$x\")'",
+            "tyr list --query=\"(a == '\"$\"x')\"",
+        ),
         ("set A 'title=costs $5'", "set A title=\"costs \"$\"5\""),
         ("--text '(a) $5'", "--text=\"(a) \"$\"5\""),
         ("-C \"/x y/\\$b\"", "-C /\"x y/\"$\"b\""),
