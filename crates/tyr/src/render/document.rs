@@ -250,6 +250,9 @@ impl Text for EditDocResult {
                 ));
             }
         }
+        for u in &self.now_under {
+            out.push_str(&format!("  {}\n", u.line(true)));
+        }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }

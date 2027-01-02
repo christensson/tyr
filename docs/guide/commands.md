@@ -232,6 +232,9 @@ without headings and prose (a last line names `--outline`).
   under one of level 2 becomes level 3, and in a new file it is the title. A place where an
   item would then stand under another heading is refused, with one that works; the answer
   says what went along, what stayed behind and where the chapter was, which is the way back;
+- a heading added, removed or given another level can put items and headings below it under
+  another one: that is written, and the answer names them (`R-2 and R-3 stand under Limits
+  now`), as does that of `tyr create --heading`;
 - a chapter moved, or a heading renamed, added or removed, can leave ordinary links to a
   heading (`other.md#limits`) without it: the answer names each with its file and line.
   Nothing rewrites them. With `broken_links: warn` in the model, `tyr check` goes on naming those
@@ -240,12 +243,12 @@ without headings and prose (a last line names `--outline`).
   the same (with `--move`, of the chapter to move, else of the heading beside it);
 - `HEADING:LINE`, such as `Tests:38`, names the heading on that line, in `--move`, `--before`,
   `--after` and `--under` alike, so that both can be one of several;
-- `--from FILE` applies a JSON list of such edits, all or nothing. A file they name that is
-  there but cannot be read as text (not UTF-8, a folder, no right to read it) is refused
-  before anything is written.
 - `--expected HASH` refuses the edit when what it changes is another since you read it: with
   `--replace` the `hash` of its part in `tyr doc FILE --outline --format json`, with `--move`
   that of the heading in `headings` there, which covers its whole chapter;
+- `--from FILE` applies a JSON list of such edits, all or nothing. A file they name that is
+  there but cannot be read as text (not UTF-8, a folder, no right to read it) is refused
+  before anything is written.
 
 ### `tyr check`
 

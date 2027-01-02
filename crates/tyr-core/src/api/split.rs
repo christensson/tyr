@@ -345,7 +345,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             let CreateOutput::One(one) = create::run_any(ws, &new)? else {
                 bail!(Internal, "internal error: a split made several items");
             };
-            made.push(one);
+            made.push(*one);
         }
         let ids: Vec<String> = made.iter().map(|m| m.id.clone()).collect();
         match &args.kept {

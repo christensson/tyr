@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::{Result, bail, err};
 use serde::{Deserialize, Serialize};
 
+use super::chapter::{Change, NowUnder, Step, Texts};
 use super::link::choose_link_type;
 use super::place::{self, At, Place};
 use super::{Workspace, split_field};
@@ -148,6 +149,9 @@ pub struct CreateResult {
     /// In a Markdown document, where it stands: under which heading, next to which item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Box<Place>>,
+    /// With `heading`: the items and headings below the new item that stand under it now.
+    #[serde(default, skip_serializing_if = "<[NowUnder]>::is_empty")]
+    pub now_under: Box<[NowUnder]>,
     /// The item text, when it was rendered without writing a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -389,6 +393,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 code_below: None,
                 note: None,
                 place: None,
+                now_under: Default::default(),
                 text: Some(text),
                 assigned,
                 no_key: None,
@@ -422,7 +427,9 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                     .is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown));
                 edit::set_long_field(model, &p, &id, k, Some(v), markdown)?;
             }
+            let mut now_under = Vec::new();
             if let Some(h) = &args.heading {
+                let was = crate::store::read_string(&p).ok();
                 let h = h.trim();
                 let text = if h.starts_with('#') {
                     h.to_string()
@@ -437,6 +444,15 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                         text,
                     },
                 )?;
+                let step = Step {
+                    texts: vec![Texts {
+                        file: model.rel_path(&p),
+                        was,
+                        now: crate::store::read_string(&p).ok(),
+                    }],
+                    change: Change::Edited,
+                };
+                now_under = super::chapter::now_under(ws, &[step], Some(&id));
             }
             let code_below = edit::code_below(model, &p, &id)?;
             let note = match &pl {
@@ -469,6 +485,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 code_below,
                 note: note.map(Into::into),
                 place: place.map(Box::new),
+                now_under: now_under.into(),
                 text: None,
                 assigned,
                 no_key: None,
@@ -1017,7 +1034,7 @@ pub struct CreateManyResult {
 #[serde(untagged)]
 #[schemars(transform = object_root)]
 pub enum CreateOutput {
-    One(CreateResult),
+    One(Box<CreateResult>),
     Many(CreateManyResult),
 }
 
@@ -1096,7 +1113,7 @@ pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
     prose::refuse_check(args)?;
     if like::split::wanted(args) {
         let r = like::split::run(ws, args)?;
-        Ok(CreateOutput::One(r))
+        Ok(CreateOutput::One(Box::new(r)))
     } else if prose::wanted(args) {
         match args.check {
             true => prose::look(ws, args),
@@ -1114,7 +1131,7 @@ pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
             }
             Ok(r)
         })?;
-        Ok(CreateOutput::One(r))
+        Ok(CreateOutput::One(Box::new(r)))
     } else {
         Ok(CreateOutput::Many(run_many(ws, args)?))
     }

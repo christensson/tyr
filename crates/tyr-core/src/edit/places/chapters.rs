@@ -184,6 +184,48 @@ fn parents<'a>(all: impl Iterator<Item = Entry<'a>>) -> Vec<Option<&'a Heading>>
     out
 }
 
+/// A heading or an item of a document, in its order, apart from the [`Outline`] it is of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Stand {
+    /// Of an item its id.
+    pub id: Option<String>,
+    /// An item's name, a heading's text.
+    pub name: String,
+    /// What tells a heading from its equals ([`Heading::label`]).
+    pub label: String,
+    /// Of an item, its title's.
+    pub level: Option<usize>,
+    /// Of a heading.
+    pub line: Option<usize>,
+    /// The number of the heading it stands under.
+    pub under: Option<usize>,
+}
+
+impl Outline {
+    /// Its headings and items, each with the heading it stands under, by the rule of a
+    /// chapter's move.
+    pub(crate) fn stands(&self) -> Vec<Stand> {
+        let all = self.entries();
+        let under = parents(all.iter().copied());
+        (all.iter().zip(under))
+            .map(|(e, under)| {
+                let (id, name, label) = match e.kind {
+                    Kind::Head(h) => (None, h.text.clone(), h.label()),
+                    Kind::Item { id, name } => (Some(id.to_string()), name.into(), name.into()),
+                };
+                Stand {
+                    id,
+                    name,
+                    label,
+                    level: e.level,
+                    line: e.line(),
+                    under: under.and_then(|h| all.iter().position(|e| e.line() == Some(h.line))),
+                }
+            })
+            .collect()
+    }
+}
+
 /// The index after the chapter of the heading `k` of `all`.
 fn end_of(all: &[Entry], k: usize) -> usize {
     let own = all[k].level.unwrap_or(1);

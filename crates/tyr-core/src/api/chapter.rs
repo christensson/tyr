@@ -2,6 +2,7 @@
 //! does in words and as data ([`ChapterMove`]), and the write.
 
 mod links;
+mod now_under;
 
 use super::Workspace;
 use super::document::{EditDocArgs, EditDocResult, items_of, rel_file, text_place};
@@ -13,6 +14,8 @@ use crate::{Result, bail};
 
 pub(super) use links::{Change, Step, Texts, lost_links};
 pub use links::{LostLink, still_lost};
+pub use now_under::NowUnder;
+pub(super) use now_under::now_under;
 
 /// What moving a chapter does: what goes along, from where, at which level.
 #[derive(
@@ -395,6 +398,9 @@ pub struct ChapterLook {
     /// The links it would lose.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<LostLink>,
+    /// What would stand under another heading; of a move, `moved` says it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub now_under: Vec<NowUnder>,
     /// Its document holds nothing else, and goes.
     #[serde(default)]
     pub removes_file: bool,
@@ -411,6 +417,7 @@ impl ChapterLook {
             return vec!["It stands there already.".to_string()];
         }
         let mut out: Vec<String> = self.moved.iter().flat_map(|m| m.lines(false)).collect();
+        out.extend(self.now_under.iter().map(|u| u.line(false)));
         if self.new_file {
             out.push(format!(
                 "{} is made, with this heading as its title",
@@ -451,6 +458,7 @@ pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
             line: edited.as_ref().map_or(1, |(_, line)| *line),
             expected: was.as_deref().map(crate::scan::text_hash),
             links: lost_links(ws, step.as_slice(), false),
+            now_under: now_under(ws, step.as_slice(), None),
             new_file: was.is_none(),
             unchanged: edited.is_none(),
             ..ChapterLook::default()
@@ -469,6 +477,7 @@ pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
         place: Some(there.text_at(plan.line, &items_of(&both.now, &to))),
         moved: Some(told(ws, &plan, &both)?),
         links: lost_links(ws, step(ws, &plan).as_slice(), false),
+        now_under: Vec::new(),
         removes_file: plan.now_from.is_none(),
         unchanged: plan.unchanged(),
         to,
@@ -518,6 +527,7 @@ pub(super) fn run(
         moved: Some(moved),
         moves: Vec::new(),
         links: Vec::new(),
+        now_under: Vec::new(),
         hint: None,
     };
     Ok((out, step))

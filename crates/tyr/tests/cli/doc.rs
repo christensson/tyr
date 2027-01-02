@@ -1463,3 +1463,54 @@ fn listed_items_read_as_in_their_own_project() {
         .collect();
     assert_eq!(left, ["bay nine", "NOTE-1", "PRD-4", "RIG-7"]);
 }
+
+/// <tyr-item id="030262ea-4f88-4234-9045-d53a18b89e3d" type="integrationtest">
+/// `tyr doc --add` with a heading and `tyr create --heading` are written and say what stands
+/// under the new heading now; `--format json` has it as `now_under`.
+/// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_heading_says_what_it_takes() {
+    let item = |n: usize| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\nText {n}.\n</tyr-item>\n\n",
+            used_id('a', n)
+        )
+    };
+    let text = format!("# D\n\n{}{}{}", item(1), item(2), item(3));
+    for (args, says) in [
+        (
+            &["doc", "a.md", "--add", "## New", "--after", "R-1"][..],
+            "  the text is under D, after R-1, a.md:7\n  R-2 and R-3 stand under New now\n",
+        ),
+        (
+            &[
+                "create",
+                "req",
+                "--after",
+                "R-2",
+                "--title",
+                "X",
+                "--heading",
+                "## New",
+            ],
+            "\n  R-3 stands under New now\n",
+        ),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        write_file(
+            p,
+            "tyr-model.yaml",
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n",
+        );
+        write_file(p, "a.md", &text);
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(r.stdout.contains(says), "{}", r.stdout);
+        write_file(p, "a.md", &text);
+        let r = tyr(p, &[args, &["--format", "json"]].concat());
+        assert_eq!(r.json()["now_under"][0]["heading"], "New", "{}", r.stdout);
+    }
+}

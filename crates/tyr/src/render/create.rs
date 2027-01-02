@@ -154,6 +154,9 @@ impl Text for CreateResult {
                 if let Some(note) = &self.note {
                     findings.push_str(&format!("  {}\n", s.cmd(note)));
                 }
+                for u in &self.now_under {
+                    findings.push_str(&format!("  {}\n", u.line(true)));
+                }
                 for link in &self.to_review {
                     findings.push_str(&format!("  {link}\n"));
                 }

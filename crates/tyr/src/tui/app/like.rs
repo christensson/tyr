@@ -299,7 +299,7 @@ impl App {
             None => args.after = Some(w.origin.clone()),
         }
         let r = match create::run_any(&mut self.ws, &args)? {
-            create::CreateOutput::One(r) => r,
+            create::CreateOutput::One(r) => *r,
             create::CreateOutput::Many(_) => anyhow::bail!("one item was asked for"),
         };
         let name = (r.key.clone()).unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string());

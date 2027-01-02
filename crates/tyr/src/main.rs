@@ -2968,7 +2968,7 @@ fn run_project(
                 check: a.check,
             };
             let r = match create::run_any(ws, &args)? {
-                create::CreateOutput::One(r) => r,
+                create::CreateOutput::One(r) => *r,
                 many => {
                     emit(f, &many, |s| many.text(s))?;
                     return Ok(ExitCode::SUCCESS);

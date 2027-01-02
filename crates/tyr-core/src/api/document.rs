@@ -1084,6 +1084,10 @@ pub struct EditDocResult {
     /// heading. They are not rewritten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<LostLink>,
+    /// The items and headings that stand under another heading now, by that heading; of a
+    /// chapter's move, `moved` says it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub now_under: Vec<super::chapter::NowUnder>,
     /// With `links`, where the model has `check` look for none: how to have it name them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
@@ -1290,6 +1294,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         Ok(())
     })?;
     let links = super::chapter::lost_links(ws, &steps, true);
+    let now_under = super::chapter::now_under(ws, &steps, None);
     let mut out = EditDocResult {
         file: files.first().cloned().unwrap_or_default(),
         changed: !files.is_empty(),
@@ -1302,6 +1307,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         moved: None,
         moves,
         links,
+        now_under,
         hint: None,
     };
     out.said_once(ws);
@@ -1314,6 +1320,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     }
     let (mut out, step) = run_edit_one(ws, args)?;
     out.links = super::chapter::lost_links(ws, step.as_slice(), true);
+    out.now_under = super::chapter::now_under(ws, step.as_slice(), None);
     out.said_once(ws);
     Ok(out)
 }
@@ -1406,6 +1413,7 @@ fn run_edit_one(
         moved: None,
         moves: Vec::new(),
         links: Vec::new(),
+        now_under: Vec::new(),
         hint: None,
         findings,
     };

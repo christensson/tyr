@@ -875,7 +875,7 @@ impl App {
         // The items after the new ones move up: the focus is set again by id.
         let before = self.focus.take();
         let (made, beside) = match create::run_any(&mut self.ws, &args) {
-            Ok(create::CreateOutput::One(r)) => (vec![r], Vec::new()),
+            Ok(create::CreateOutput::One(r)) => (vec![*r], Vec::new()),
             Ok(create::CreateOutput::Many(r)) => (r.created, r.findings),
             Err(e) => {
                 self.focus = before;

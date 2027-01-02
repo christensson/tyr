@@ -349,6 +349,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 code_below: None,
                 note: None,
                 place: None,
+                now_under: Default::default(),
                 text: None,
                 assigned: assigned[k].clone(),
                 no_key: None,
@@ -408,7 +409,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             }
             let mut r = created.pop().expect("one item");
             r.findings = super::super::new_findings(&before, after);
-            Ok(CreateOutput::One(r))
+            Ok(CreateOutput::One(Box::new(r)))
         }
     })
 }

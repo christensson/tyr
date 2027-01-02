@@ -158,6 +158,7 @@ DocCount.obsolete
 DocCount.project
 DocCount.refs
 DocCount.tables
+DocHeading.hash
 DocHeading.line
 DocHeading.text
 DocItem.file
@@ -546,6 +547,9 @@ NotShown.model
 NotShown.parts
 NotShown.projects
 NotShown.types
+NowUnder.heading
+NowUnder.more
+NowUnder.names
 ObsoleteResult.changed
 ObsoleteResult.findings
 ObsoleteResult.item
