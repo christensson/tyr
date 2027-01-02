@@ -2,6 +2,7 @@
 //! dialog is open is shown first, and never lost.
 
 use super::*;
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 const SW: &str = "requirements/software/brake-sw.md";
 const SYS: &str = "requirements/system/brake.md";
@@ -309,6 +310,86 @@ fn only_the_list_shown_is_removed() {
     );
     assert!(matches!(app.mode, Mode::Browse));
     assert_eq!(read(&d, DOC), theirs);
+}
+
+/// <tyr-item id="eb83b579-e913-4007-8fb6-1dc27ffe9c58" type="unittest">
+/// Of two lists that read the same, `space` `d` asks about the one whose row is selected in
+/// the outline, or clicked in the text, and removes that one; after a walk to the item it is
+/// the first again.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn of_two_lists_alike_the_selected_one_goes() {
+    use crate::tui::document::places_of;
+    const DOC: &str = "requirements/overview.md";
+    let (d, mut app) = example();
+    let text = read(&d, DOC);
+    let start = text.find("## Not yet approved").unwrap();
+    let end = text.find("## Safety levels").unwrap();
+    let (list, head) = (&text[start..end], &text[..start]);
+    let twice = format!("{head}{list}{list}{}", &text[end..]);
+    write_later(&d.path().join(DOC), &twice);
+    app.reload().unwrap();
+    press(&mut app, KeyCode::Char('2'));
+    app.show_document(0, DOC);
+    app.focus_key_for_test("SYS-BRK-2");
+    let f = app.focus.unwrap();
+    let lines = |n: usize| twice.match_indices("<tyr-list>").nth(n).unwrap().0;
+    let line = |at: usize| twice[..at].matches('\n').count() + 1;
+    let first = (0..).find(|&n| lines(n) > start).unwrap();
+    let asks = |app: &crate::tui::app::App, n: usize| {
+        let said = format!("Remove the list on line {} ", line(lines(first + n)));
+        assert!(question(app).0.starts_with(&said), "{}", question(app).0);
+    };
+    let places: Vec<usize> = places_of(&app.outline(), f).collect();
+    act(&mut app, 'd');
+    asks(&app, 0);
+    press(&mut app, KeyCode::Esc);
+    // By the keys of the outline, row by row past the first list.
+    app.pane = crate::tui::app::Pane::Tree;
+    while app.doc.as_ref().unwrap().outline_sel < places[1] {
+        press(&mut app, KeyCode::Down);
+    }
+    assert_eq!(app.focus, Some(f));
+    act(&mut app, 'd');
+    asks(&app, 1);
+    press(&mut app, KeyCode::Esc);
+    // Walked to in the text: its first place.
+    app.focus_key_for_test("SW-BRK-1");
+    app.sync_doc();
+    app.focus_key_for_test("SYS-BRK-2");
+    app.sync_doc();
+    act(&mut app, 'd');
+    asks(&app, 0);
+    press(&mut app, KeyCode::Esc);
+    // A click on the second in the text.
+    app.doc.as_mut().unwrap().scroll = 0;
+    screen(&app, 160, 200);
+    let hit = {
+        let hits = app.hits.borrow();
+        let (area, top) = hits.doc.unwrap();
+        let (_, a, _) = *hits
+            .doc_items
+            .iter()
+            .filter(|(r, ..)| *r == f)
+            .nth(1)
+            .unwrap();
+        (area.x + 2, area.y + (a - top) as u16)
+    };
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: hit.0,
+        row: hit.1,
+        modifiers: KeyModifiers::NONE,
+    });
+    act(&mut app, 'd');
+    asks(&app, 1);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("removed a list"), "{}", app.status);
+    let left = read(&d, DOC);
+    assert!(left.starts_with(&format!("{head}{list}")), "{left}");
+    let query = list.lines().find(|l| l.starts_with("<tyr-query")).unwrap();
+    assert_eq!(left.matches(query).count(), 1, "{left}");
 }
 
 /// <tyr-item id="29fb72fc-e029-4ebd-8a23-8231d7296e71" type="unittest">

@@ -27,6 +27,9 @@ pub struct DocView {
     pub scroll: usize,
     /// The selected row of the outline.
     pub outline_sel: usize,
+    /// Which of the focused item's places in the document is meant, where several lists or
+    /// tables show it: 0 the first ([`DocView::row_of`]).
+    pub nth: usize,
     /// The item last scrolled into view, to notice when the focus moves.
     pub shown: Option<ItemRef>,
     /// Opened though it holds no item to focus: it stays open until the focus moves.
@@ -121,6 +124,12 @@ pub enum OutlineRow {
     Listed(ItemRef),
 }
 
+/// The rows of the outline `rows` that show `r`, held or listed.
+pub fn places_of(rows: &[OutlineRow], r: ItemRef) -> impl Iterator<Item = usize> {
+    let at = move |row: &OutlineRow| *row == OutlineRow::Item(r) || *row == OutlineRow::Listed(r);
+    (rows.iter().enumerate()).filter_map(move |(k, row)| at(row).then_some(k))
+}
+
 /// A document laid out for a width.
 #[derive(Default, Clone)]
 pub struct Laid {
@@ -181,6 +190,7 @@ impl DocView {
             items_only: false,
             scroll: 0,
             outline_sel: 0,
+            nth: 0,
             shown: None,
             kept: false,
             size: Cell::new((80, 20)),
@@ -244,6 +254,17 @@ impl DocView {
                 Part::Text { .. } | Part::QueryNote { .. } => Vec::new(),
             })
             .collect()
+    }
+
+    /// The row of the outline `rows` that shows `r`, in its place [`DocView::nth`], or the
+    /// first where it has not as many.
+    pub fn row_of(&self, rows: &[OutlineRow], r: ItemRef) -> Option<usize> {
+        let mut at = places_of(rows, r);
+        let first = at.next()?;
+        Some(match self.nth {
+            0 => first,
+            n => at.nth(n - 1).unwrap_or(first),
+        })
     }
 
     /// The outline: the documents of the open document's project (files with items, and

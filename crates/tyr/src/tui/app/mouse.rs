@@ -163,11 +163,15 @@ impl App {
     /// A click on row `row` of the document: select the item there; a second click on the
     /// selected one goes to its links.
     fn click_doc(&mut self, row: usize, items: &[(ItemRef, usize, usize)]) {
-        let Some(&(r, _, _)) = items.iter().find(|(_, a, b)| (*a..=*b).contains(&row)) else {
+        let Some(k) = (items.iter()).position(|(_, a, b)| (*a..=*b).contains(&row)) else {
             self.pane = Pane::Doc;
             return;
         };
-        if self.focus == Some(r) && self.pane == Pane::Doc {
+        let r = items[k].0;
+        // Which of its places, where several lists show it.
+        let nth = items[..k].iter().filter(|(x, ..)| *x == r).count();
+        let same = self.doc.as_ref().is_some_and(|d| d.nth == nth);
+        if self.focus == Some(r) && self.pane == Pane::Doc && same {
             self.pane = Pane::Lists;
         } else {
             self.pane = Pane::Doc;
@@ -175,6 +179,11 @@ impl App {
             // Clicked where it is: no scrolling.
             if let Some(d) = &mut self.doc {
                 d.shown = Some(r);
+            }
+            let rows = self.outline();
+            if let Some(d) = &mut self.doc {
+                d.nth = nth;
+                d.outline_sel = d.row_of(&rows, r).unwrap_or(d.outline_sel);
             }
         }
     }

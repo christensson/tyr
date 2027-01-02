@@ -73,11 +73,10 @@ impl App {
             let rows = self.outline();
             if let Some(d) = &mut self.doc {
                 d.shown = Some(f);
-                let at = |r: &OutlineRow| *r == OutlineRow::Item(f) || *r == OutlineRow::Listed(f);
                 // An item shown twice (in a list and a table) keeps the row selected.
-                if !rows.get(d.outline_sel).is_some_and(at)
-                    && let Some(p) = rows.iter().position(at)
-                {
+                let mut places = super::document::places_of(&rows, f);
+                d.nth = places.position(|k| k == d.outline_sel).unwrap_or(0);
+                if let Some(p) = d.row_of(&rows, f) {
                     d.outline_sel = p;
                 }
             }
@@ -447,6 +446,11 @@ impl App {
         }
         match r {
             OutlineRow::Item(i) | OutlineRow::Listed(i) => {
+                // The place meant, also where the item is focused already.
+                let nth = super::document::places_of(&rows, i).position(|k| k == row);
+                if let Some(d) = &mut self.doc {
+                    d.nth = nth.unwrap_or(0);
+                }
                 if self.focus != Some(i) {
                     self.focus_only(i, false);
                 }
@@ -494,8 +498,8 @@ impl App {
     }
 
     /// Where the open document (in Document) shows `r` without holding it: named in a
-    /// list or table, or found by its query. None when the document holds it, or shows it
-    /// not at all.
+    /// list or table, or found by its query; of several such places the one selected. None
+    /// where the document holds it in that place, or shows it not at all.
     pub(super) fn shown_in_doc(&self, r: ItemRef) -> Option<DocShown> {
         if self.perspective != Perspective::Document {
             return None;
@@ -529,19 +533,37 @@ impl App {
             })
         };
         use tyr_core::api::document::Part;
+        let rows = self.outline();
+        let places = super::document::places_of(&rows, r).count();
+        // Those before the one selected; a hidden item has no row, and its first place.
+        let mut before = match v.shown == Some(r) && v.nth < places {
+            true => v.nth,
+            false => 0,
+        };
+        let mut here = |n: usize| {
+            let it = before < n;
+            before = before.saturating_sub(n);
+            it
+        };
         for part in &v.doc.parts {
             match part {
-                Part::Item { index } if v.project == r.project && *index == r.item => {
+                Part::Item { index } if v.project == r.project && *index == r.item && here(1) => {
                     return None;
                 }
-                Part::Listed { r: x } if v.listed_item(*x) == Some(r) => {
+                Part::Listed { r: x } if v.listed_item(*x) == Some(r) && here(1) => {
                     return shown(p.refs[*x].list?, false, true);
                 }
-                Part::Found { q, item } if *item == r => {
+                Part::Found { q, item } if *item == r && here(1) => {
                     let li = p.queries[*q].list;
                     return shown(li, false, names(li));
                 }
-                Part::Table { li, rows } if super::document::table_items(rows).any(|t| t == r) => {
+                Part::Table { li, rows }
+                    if here(
+                        super::document::table_items(rows)
+                            .filter(|&t| t == r)
+                            .count(),
+                    ) =>
+                {
                     return shown(*li, true, names(*li));
                 }
                 _ => {}
