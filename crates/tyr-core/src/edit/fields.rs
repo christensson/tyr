@@ -219,7 +219,7 @@ fn link_attrs(scan: &str, span: Range<usize>) -> Option<(Vec<crate::parse::AttrS
 fn removed_with(doc: &Doc, span: Range<usize>) -> Range<usize> {
     let (ls, first) = doc.line_info(span.start);
     let le = doc.line_end(span.end);
-    let alone = first == span.start && doc.scan_view[span.end..le].trim().is_empty();
+    let alone = first == span.start && doc.data_view[span.end..le].trim().is_empty();
     if !alone || !doc.whole_lines(&span) {
         return span;
     }
@@ -341,7 +341,7 @@ fn text_replaced(
             // The prefix of the next line: up to its first character of content.
             let ls = body.start + nl_at + 1;
             let le = doc.line_end(ls);
-            let first = doc.scan_view[ls..le]
+            let first = doc.data_view[ls..le]
                 .find(|c: char| !c.is_whitespace())
                 .map_or(le, |p| ls + p);
             let prefix = doc.lines().prefix(ls, first);

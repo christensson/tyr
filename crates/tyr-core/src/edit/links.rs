@@ -96,7 +96,7 @@ pub(super) fn insert_node(
     match place {
         Place::After(span) => {
             let le = doc.line_end(span.end);
-            if doc.scan_view[span.end..le].trim().is_empty() && doc.goes_on_below(span.end - 1) {
+            if doc.data_view[span.end..le].trim().is_empty() && doc.goes_on_below(span.end - 1) {
                 let (ls, first) = doc.line_info(span.start);
                 let prefix = doc.prefix(ls, first);
                 // Visible tags are separated by a blank line.
@@ -140,7 +140,7 @@ pub(super) fn insert_node(
         let plain_markdown = doc.layout.markdown && !visible;
         while at > it.open.end && !plain_markdown {
             let pls = doc.text[..at - 1].rfind('\n').map(|p| p + 1).unwrap_or(0);
-            if pls < it.open.end || !doc.scan_view[pls..at].trim().is_empty() {
+            if pls < it.open.end || !doc.data_view[pls..at].trim().is_empty() {
                 break;
             }
             at = pls;
@@ -286,7 +286,7 @@ pub(super) fn unlink_edit(
         }
         let (ls, first) = doc.line_info(span.start);
         let le = doc.line_end(span.end);
-        let after_blank = doc.scan_view[span.end..le].trim().is_empty();
+        let after_blank = doc.data_view[span.end..le].trim().is_empty();
         if first == span.start && after_blank && doc.whole_lines(&span) {
             // The node is alone on its line(s): remove the whole lines.
             let end = if le < doc.text.len() { le + 1 } else { le };

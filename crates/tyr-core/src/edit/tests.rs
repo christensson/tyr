@@ -1898,3 +1898,94 @@ fn wrap_after_code_and_on_block_opener() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
     assert_eq!(wrap_long_tags(&m, &p).unwrap(), 0);
 }
+
+/// <tyr-item id="ea8cd2e2-91a7-4740-8fd9-f22536ee9f0a" type="unittest">
+/// A piece of an item's text replaced by several lines gets them as given, with the
+/// indentation or comment marker of its line alone: what the line starts with (code, bold, a
+/// link, a list's marker, a quote's) is not repeated, in Markdown and in comments of each
+/// kind, with LF and CRLF. Text asked for over two lines is not found where the second starts
+/// with code that the question leaves out. A link written or removed on the lines of such a
+/// text leaves its code where it is.
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn code_that_starts_a_line_is_no_prefix() {
+    let d = tempfile::tempdir().unwrap();
+    let m = model(d.path());
+    let leads = [
+        "`tyr check` ",
+        "**Bold** ",
+        "[a](b.md) ",
+        "- ",
+        "- `c` ",
+        "> ",
+        "> `c` ",
+    ];
+    // The file, what starts the lines of its text, and the lines around it.
+    let places = [
+        ("a.md", "", "", ""),
+        ("a.rs", "/// ", "", "fn f() {}\n"),
+        ("b.rs", "    // ", "mod t {\n", "}\n"),
+        ("c.rs", " * ", "/**\n", " */\nfn f() {}\n"),
+        ("d.py", "# ", "", "x = 1\n"),
+    ];
+    for (file, p, above, below) in places {
+        let f = d.path().join(file);
+        let whole = |lines: &[&str], nl: &str| {
+            let lines: String = (lines.iter())
+                .map(|l| format!("{p}{l}").trim_end().to_string() + "\n")
+                .collect();
+            format!("{above}{lines}{below}").replace('\n', nl)
+        };
+        let open = format!("<tyr-item id=\"{A}\" type=\"req\">");
+        let close = "</tyr-item>";
+        for (lead, nl) in leads.iter().flat_map(|l| [(l, "\n"), (l, "\r\n")]) {
+            let line = format!("{lead}shall report. It stops.");
+            std::fs::write(&f, whole(&[&open, "", &line, "", close], nl)).unwrap();
+            replace_text(
+                &m,
+                &f,
+                A,
+                "It stops.",
+                "It stops.\n\nA second.",
+                false,
+                false,
+            )
+            .unwrap();
+            let want = whole(&[&open, "", &line, "", "A second.", "", close], nl);
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), want, "{file} {lead}");
+
+            // Over two lines, in the words of the file only.
+            let two = whole(&[&open, "", "One", &line, "", close], nl);
+            std::fs::write(&f, &two).unwrap();
+            if lead.contains('`') {
+                replace_text(&m, &f, A, "One\nshall report.", "Two", false, false).unwrap_err();
+                assert_eq!(std::fs::read_to_string(&f).unwrap(), two, "{file} {lead}");
+            }
+
+            // A link on the text's own line goes, and the text stays (none stands in a quote).
+            if lead.starts_with('>') {
+                continue;
+            }
+            let link = format!("<tyr-link type=\"refines\" target=\"{B}\"></tyr-link>");
+            let text = format!("{lead}is code.");
+            for with in [format!("{link} {}", lead.trim()), format!("{text} {link}")] {
+                let linked = whole(&[&open, "", "Text.", "", &with, "", close], nl);
+                std::fs::write(&f, &linked).unwrap();
+                remove_link(&m, &f, A, Some("refines"), B).unwrap();
+                let now = std::fs::read_to_string(&f).unwrap();
+                assert!(now.contains(lead.trim()), "{file}: {now}");
+            }
+        }
+        // The close tag after code on its line: the link goes between the two.
+        std::fs::write(
+            &f,
+            whole(&[&open, "Text", &format!("`code` {close}")], "\n"),
+        )
+        .unwrap();
+        add_link(&m, &f, A, "refines", B).unwrap();
+        let now = std::fs::read_to_string(&f).unwrap();
+        assert_eq!(now.matches("`code`").count(), 1, "{file}: {now}");
+        assert!(now.find("`code`") < now.find("<tyr-link"), "{file}: {now}");
+    }
+}

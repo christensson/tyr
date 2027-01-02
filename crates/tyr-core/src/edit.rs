@@ -53,6 +53,9 @@ struct Doc {
     path: PathBuf,
     text: String,
     scan_view: String,
+    /// The file's text with what is no item's text blanked ([`crate::formats::Views::data`]):
+    /// comment marks and code, never a code span.
+    data_view: String,
     /// Content ranges of Markdown tag blocks (```` ```xml tyr ```` fences).
     tag_blocks: Vec<Range<usize>>,
     layout: Layout,
@@ -140,6 +143,8 @@ impl<'a> From<&'a String> for Which<'a> {
 pub(crate) struct TextLines<'a> {
     pub text: &'a str,
     pub scan: &'a str,
+    /// The text that is read: unlike in `scan`, a code span is there.
+    data: &'a str,
     pub styles: &'a [CommentStyle],
     format: &'a dyn crate::formats::Format,
     /// Where the comments stand, found when first asked for: its own, or those a [`Doc`] keeps
@@ -150,13 +155,14 @@ pub(crate) struct TextLines<'a> {
 impl<'a> TextLines<'a> {
     pub(crate) fn new(
         text: &'a str,
-        scan: &'a str,
+        views: &'a crate::formats::Views,
         styles: &'a [CommentStyle],
         format: &'a dyn crate::formats::Format,
     ) -> Self {
         TextLines {
             text,
-            scan,
+            scan: &views.scan,
+            data: &views.data,
             styles,
             format,
             comments: std::borrow::Cow::Owned(std::cell::OnceCell::new()),
@@ -238,11 +244,11 @@ impl TextLines<'_> {
         spans
     }
 
-    /// (line start, offset of the first content character on that line, as seen in the scan
-    /// view) for the line holding `offset`.
+    /// (line start, offset of the first content character on that line) for the line holding
+    /// `offset`. A code span is content too, though blank in the scan view.
     pub(crate) fn line_info(&self, offset: usize) -> (usize, usize) {
         let ls = self.text[..offset].rfind('\n').map(|p| p + 1).unwrap_or(0);
-        let first = self.scan[ls..offset]
+        let first = self.data[ls..offset]
             .find(|c: char| !c.is_whitespace() && c != '\u{feff}')
             .map(|p| ls + p)
             .unwrap_or(offset);
@@ -256,7 +262,7 @@ impl TextLines<'_> {
     }
 
     /// The prefix `text[ls..first]`, without a byte-order mark or the opening backtick of a
-    /// visible tag (blank in the scan view, so `line_info` skips it).
+    /// visible tag (blank in the data view, so `line_info` skips it).
     pub(crate) fn prefix(&self, ls: usize, first: usize) -> String {
         self.text[ls..first]
             .trim_start_matches('\u{feff}')
@@ -529,6 +535,7 @@ impl Doc {
             nl: line_ending(&text),
             text,
             scan_view: views.scan,
+            data_view: views.data,
             tag_blocks: views.tag_blocks,
             layout,
             styles: ft.format.comment_styles(),
@@ -598,6 +605,7 @@ impl Doc {
         TextLines {
             text: &self.text,
             scan: &self.scan_view,
+            data: &self.data_view,
             styles: &self.styles,
             format: &*self.format,
             comments: std::borrow::Cow::Borrowed(&self.comments),
@@ -1154,7 +1162,7 @@ fn paired_where(
     let self_closing = |text: &str| {
         let views = format.views(text);
         let parsed = crate::parse::parse(&views);
-        let lines = TextLines::new(text, &views.scan, styles, format);
+        let lines = TextLines::new(text, &views, styles, format);
         (lines.self_closing_in_doc(&parsed), parsed)
     };
     let (spans, parsed) = self_closing(new);

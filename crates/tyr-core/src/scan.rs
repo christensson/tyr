@@ -1097,7 +1097,7 @@ pub(crate) fn scan_text_views(
     // they ask, which one file does not know (`refs::check_tables`).
     if parsed.lists.iter().any(|l| l.columns.is_some()) {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
+        let lines = crate::edit::TextLines::new(text, &views, &styles, &*ft.format);
         for (l, raw) in lists.iter_mut().zip(&parsed.lists) {
             let Some(columns) = &l.columns else { continue };
             if views.in_tag_block(raw.open.start) {
@@ -1141,7 +1141,7 @@ pub(crate) fn scan_text_views(
     // Opening tags longer than the file type's line width.
     if let Some(width) = ft.line_width {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
+        let lines = crate::edit::TextLines::new(text, &views, &styles, &*ft.format);
         let nl = crate::edit::line_ending(text);
         for raw in &parsed.items {
             // One in a blockquote is not wrapped: it has a finding of its own.
@@ -1166,7 +1166,7 @@ pub(crate) fn scan_text_views(
     // test function is gone.
     {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
+        let lines = crate::edit::TextLines::new(text, &views, &styles, &*ft.format);
         let asked = |n: usize| {
             let it: &Item = &items[n];
             !it.obsolete && (model.item_type(&it.item_type)).is_some_and(|t| t.test_function)

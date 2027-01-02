@@ -780,7 +780,7 @@ pub fn add_refs(
                     let mut ls = region.start;
                     while ls < region.end && host_index.is_some() {
                         let le = doc.line_end(ls).min(region.end);
-                        let has_text = doc.scan_view[ls..le].char_indices().any(|(i, c)| {
+                        let has_text = doc.data_view[ls..le].char_indices().any(|(i, c)| {
                             let r = ls + i..ls + i + c.len_utf8();
                             !c.is_whitespace()
                                 && in_text(&r)
