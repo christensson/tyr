@@ -617,9 +617,11 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         /// <tyr-item id="3dbd8794-9caa-4400-b720-ec305b357d47" type="unittest">
         /// A table of changes to a link's target, each marked as changing its fingerprint
         /// (the link turns suspect) or not: its words, title, letter case, list, heading
-        /// level, wrapping, spaces inside a line (also a no-break space), HTML comments, key,
-        /// counted fields and their values (a blank one as none), and its
-        /// references' targets change it; trailing spaces, blank lines, indentation, CRLF, a
+        /// level, wrapping, spaces inside a line (also a no-break space), a blank line where none
+        /// was, the indentation of one line, HTML comments, key,
+        /// counted fields (one the model does not have too) and their values (a blank one as
+        /// none), and its references' targets change it; trailing spaces, more blank lines,
+        /// those at the ends, the indentation all lines share, CRLF, a
         /// byte-order mark, the tag style, comment markers, another file, attribute order or
         /// form, the order of several values, fields marked `suspect: false`, derived
         /// fields, a reference's text, its own links, attributes tyr does not know and
@@ -728,6 +730,21 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     "a counted field added",
                     Differs,
                     vec![("a.md", base_with(" market=\"eu\"", TEXT))],
+                ),
+                (
+                    "a field the model does not have added",
+                    Differs,
+                    vec![("a.md", base_with(" colour=\"red\"", TEXT))],
+                ),
+                (
+                    "a blank line where none was",
+                    Differs,
+                    vec![("a.md", text("\n- at a fault", "\n\n- at a fault"))],
+                ),
+                (
+                    "one line indented",
+                    Differs,
+                    vec![("a.md", text("\n- at a fault", "\n  - at a fault"))],
                 ),
                 (
                     "a counted field removed",

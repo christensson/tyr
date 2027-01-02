@@ -259,7 +259,7 @@ In both UIs a number of Tested (SW-CHECK-37) that counts a status, an outcome, o
 `tyr check --fix` shall write only where what is meant is known, and leave the rest as written:
 
 - An id shall be written for an item only when it stands for that item and no other: a UUID that no other item of its project has. A link or reference whose target has another id (none yet, `foo`, or one that two items have) shall keep its target and its text, written by key or by id.
-- The links of an item whose id another item has shall stay as written (SW-EDIT-21); links shall be found by the place of their item in its file, never by its id alone.
+- The links of an item whose id another item has, and a value written in it for a derived field, shall stay as written (SW-EDIT-21); links shall be found by the place of their item in its file, never by its id alone.
 - `tyr check` shall then not promise the fix: a link by key (`link-by-key`), and in an item of its own project a stale link text, shall say which two items share the id and where, or that the id is no UUID, and to settle that first. A stale reference to such an item of this project, and the stale text of a link to one, shall not be reported beside `duplicate-id` or `invalid-id`, which is their cause; one of another project, whose findings are not shown here, shall say it.
 - One file shall never stop the others: where a file cannot be fixed, such as when its text would not read back as meant, that step shall leave it, the other steps and files go on, and a note name the file once with the first reason; a file that another program saved meanwhile shall be left as it was saved. A link, a reference, and the rows of a list or table shall be written only where the one that was read still stands, and the fingerprint of a reviewed link only where its target says what it said, but for keys that became references. Only a disk error shall end the command, naming the files fixed before it. A link whose target's text was written but not its fingerprint shall ask for a review.
 
@@ -450,7 +450,7 @@ Each diagnostic of `tyr check` shall name the item it is in: by key, else by sho
 
 ### Link cycles
 
-`tyr check` shall warn (`link-cycle`) about each cycle among the links of one type whose rules name the types they link (`A refines B`, `B refines A`, or a link from an item to itself), once per cycle, on the link that closes it, naming the path by key (`A → B → A`), an item whose key another one shares by its short id (SW-CHECK-18); the write that closes it (`link`, `create`) shall answer it in its findings. A link type whose rules name no types (any to any, such as `relates`) shall not be checked for cycles.
+`tyr check` shall warn (`link-cycle`) about cycles among the links of one type whose rules name the types they link (`A refines B`, `B refines A`, or a link from an item to itself), once for each link that closes one, on that link, naming one path it closes by key (`A → B → A`), an item whose key another one shares by its short id (SW-CHECK-18); cycles that share links may give one warning together, but while there is a cycle there shall be one; the write that closes it (`link`, `create`) shall answer it in its findings. A link type whose rules name no types (any to any, such as `relates`) shall not be checked for cycles.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-20</tyr-field>

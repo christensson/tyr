@@ -368,6 +368,7 @@ fn old_may_be_gone_and_either_elsewhere() {
 /// tags of one link nothing is written.
 /// <tyr-link type="verifies" target="79550e33-eb07-4dea-905d-6292ec243e36"></tyr-link>
 /// <tyr-link type="verifies" target="28846a8a-9079-4b73-976c-826d5c0618af"></tyr-link>
+/// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"></tyr-link>
 /// </tyr-item>
 #[test]
 fn every_kind_of_tag_keeps_its_place() {

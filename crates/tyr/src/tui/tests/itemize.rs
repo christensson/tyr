@@ -325,8 +325,7 @@ fn nothing_else_is_written_than_was_shown() {
 }
 
 /// <tyr-item id="dcd5caf2-6aa6-474c-8e2a-4438d05b099c" type="unittest">
-/// A text of 1,000 paragraphs is asked about with work that grows with its length, not with
-/// its square, and lists a row for each.
+/// A text of 1,000 paragraphs is asked about with a row for each.
 /// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
 /// </tyr-item>
 #[test]

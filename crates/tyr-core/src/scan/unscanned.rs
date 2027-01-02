@@ -290,8 +290,10 @@ mod tests {
     /// `check --unscanned` finds a tag in a file of an extension no file type has and in one
     /// of a file type no item type lists, at its line and column, in capitals too, and leaves out scanned
     /// files, binary files, a tag past the first MiB, hidden, `.gitignore`d and
-    /// `.tyrignore`d paths, a nested project and the model file.
+    /// `.tyrignore`d paths, a nested project and the model file. The scan reads the files of the
+    /// file types an item type lists, and of each file type where one lists none.
     /// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
+    /// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
     /// </tyr-item>
     #[test]
     fn finds_tags_in_skipped_files_only() {
@@ -362,6 +364,14 @@ mod tests {
             "{}",
             found[0].message
         );
+        let read = |model: &str| {
+            write(root, "tyr-model.yaml", model.as_bytes());
+            let p = crate::scan::Project::load(root).unwrap();
+            p.items.iter().map(|i| i.file.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(read(MODEL), ["a.md", "src/lib.rs"]);
+        let any = read(&format!("{MODEL}  - name: note\n"));
+        assert_eq!(any, ["a.md", "src/lib.rs", "tests/x.c"]);
     }
 
     /// <tyr-item id="d814b168-aa0f-4979-a22e-04103f1be960" type="unittest" runs_on="linux, macos">

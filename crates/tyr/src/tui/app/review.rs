@@ -9,7 +9,7 @@ fn judged(l: &tyr_core::api::review::ReviewLink) -> Judged {
 }
 
 impl App {
-    /// Open the Review perspective (`4`): the links to review, as they were left when it
+    /// Open the Review perspective (`5`): the links to review, as they were left when it
     /// was open before, else from the first.
     pub(super) fn open_review(&mut self) -> Action {
         if !self.reviews_links() {

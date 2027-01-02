@@ -558,8 +558,9 @@ document an `id` (a UUID); without one, a document is known by its path:
 ````
 
 `tyr set requirements/system/brake.md owner=ana` sets them (and writes the tag below the
-first heading, or in a source file in a comment at its top). In Markdown the tag follows the
-`tags` style as item tags do: in a block of its own, or plain with `tags: hidden`.
+heading on the document's first line, else at the top, or in a source file in a comment at its
+top). In Markdown the tag follows the `tags` style as item tags do: in a block of its own, or
+plain with `tags: hidden`.
 `tyr list --type tyr-doc` lists documents (with `--select key,owner`, `--field`, a query and
 `--count` as for items), a query of items sees each item's document as `doc`
 (`tyr list -q 'doc.owner == "ana"'`), `tyr show` names the document with its fields, and

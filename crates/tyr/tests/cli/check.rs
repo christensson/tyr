@@ -712,6 +712,7 @@ fn examples_check_clean() {
 /// `create` writes new items wrapped.
 /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
 /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
+/// <tyr-link type="verifies" target="f717bac5-4d24-45e4-8d9b-312f19cc71ad"></tyr-link>
 /// </tyr-item>
 #[test]
 fn long_tags_wrapped() {
@@ -781,9 +782,10 @@ fn long_tags_wrapped() {
 
 /// <tyr-item id="36f23b7c-e3e1-45c7-9078-6bf8af9564e8" type="integrationtest">
 /// Links of one type that go round in a cycle (three items, or an item linking to itself)
-/// are a `link-cycle` warning, once per cycle with its path, in the answer of the `link`
-/// that closes it and in `check`; links of a type that names no types (`relates`) written
-/// both ways are not.
+/// are a `link-cycle` warning, once for the link that closes one, with its path, in the answer
+/// of the `link` that closes it and in `check`; links of a type that names no types (`relates`)
+/// written both ways are not. Of two cycles closed by one link, one is named, and the other
+/// once the first is opened.
 /// <tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -849,6 +851,27 @@ fn link_cycles_are_warned() {
         "{}",
         r.stdout
     );
+    // R-3 → R-1 closes R-1 → R-2 → R-3 and R-1 → R-3.
+    let items = |links: [&[usize]; 3]| {
+        let id = |n: usize| format!("0000000{n}-0000-4000-8000-000000000000");
+        let item = |(n, to): (usize, &&[usize])| {
+            let link = |t: &usize| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(*t));
+            let links: String = to.iter().map(link).collect();
+            let n = n + 1;
+            let open = format!("<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">", id(n));
+            format!("{open}\nText.\n{links}</tyr-item>\n\n")
+        };
+        links.iter().enumerate().map(item).collect::<String>()
+    };
+    for (links, path) in [
+        ([&[2, 3][..], &[3], &[1]], "R-1 → R-2 → R-3 → R-1"),
+        ([&[3], &[3], &[1]], "R-1 → R-3 → R-1"),
+    ] {
+        std::fs::write(p.join("reqs.md"), items(links)).unwrap();
+        let r = tyr(p, &["check"]);
+        assert_eq!(r.stdout.matches("link-cycle").count(), 1, "{}", r.stdout);
+        assert!(r.stdout.contains(&format!("cycle: {path}")), "{}", r.stdout);
+    }
 }
 
 /// <tyr-item id="125a6eb8-ae46-485e-8c17-91360fe5e50b" type="integrationtest">

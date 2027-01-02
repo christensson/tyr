@@ -1113,7 +1113,7 @@ pub(crate) fn long_field(
 
 /// Set (or with `None` remove) the field `name` of the document `path` (its own field,
 /// an attribute of its `<tyr-doc>`). Without a tag one is written: in Markdown, in the
-/// file type's tag style, below the first heading or at the top; in a source file, in a
+/// file type's tag style, below a heading on its first line or at the top; in a source file, in a
 /// line comment at the top (after a `#!` line). Returns whether the file changed.
 pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>) -> Result<bool> {
     doc_field(model, path, name, value, false)
@@ -1299,6 +1299,37 @@ mod tests {
     fn model(dir: &Path) -> Model {
         let yaml = "items:\n  - name: req\nlinks:\n  - name: refines\n";
         Model::from_str(yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    /// <tyr-item id="6665cc1d-de28-47b4-af1f-162461f0bc26" type="unittest">
+    /// A document's first field writes its tag below the heading on its first line, after front
+    /// matter too, written with `#` or underlined, and at the top where anything else comes
+    /// first: words, a comment or a blank line.
+    /// <tyr-link type="verifies" target="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_place_of_a_documents_tag() {
+        let yaml = concat!(
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+            "documents:\n  fields: [{name: owner, type: string}]\n"
+        );
+        let d = tempfile::tempdir().unwrap();
+        let m = Model::from_str(yaml, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
+        let f = d.path().join("a.md");
+        for (above, below) in [
+            ("# T\n\n", "Words.\n"),
+            ("T\n=\n\n", "Words.\n"),
+            ("---\na: b\n---\n\n# T\n\n", "Words.\n"),
+            ("---\na: b\n---\n\n", "Words.\n\n# T\n"),
+            ("", "Words.\n\n# T\n"),
+            ("", "<!-- Terms -->\n\n# T\n"),
+            ("", "\n# T\n"),
+        ] {
+            std::fs::write(&f, format!("{above}{below}")).unwrap();
+            assert!(set_doc_field(&m, &f, "owner", Some("ana")).unwrap());
+            let now = std::fs::read_to_string(&f).unwrap();
+            assert_eq!(now, format!("{above}<tyr-doc owner=\"ana\"/>\n\n{below}"));
+        }
     }
 
     /// The file `name` holding `text` after `old` of its item became `new`.

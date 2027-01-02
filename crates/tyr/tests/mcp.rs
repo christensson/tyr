@@ -1674,8 +1674,14 @@ fn results_kept_to_a_readable_size() {
     let r = c.call("tyr_list", json!({"count": true}));
     assert_eq!(r["structuredContent"]["count"], 120);
     // A write is reported whatever its size.
-    let r = c.call("tyr_assign_ids", json!({}));
+    // The answer names the file twice for each item.
+    let file = format!("{}.md", "n".repeat(120));
+    let new: Vec<Value> = (0..120)
+        .map(|n| json!({"title": format!("New {n}"), "text": "It shall."}))
+        .collect();
+    let r = c.call("tyr_create", json!({"type": "req", "file": file, "items": new}));
     assert_eq!(r["isError"], false, "{r}");
+    assert!(r["structuredContent"].to_string().len() > 40_000);
 }
 
 /// <tyr-item id="5a9d3e71-c2b8-4f06-8e4a-1d7b6c9f2e58" type="integrationtest">

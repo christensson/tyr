@@ -448,7 +448,7 @@ It shall name the commit of the branch, the item and the parts, with the `tyr di
 ```
 
 ```xml tyr
-<tyr-item id="da8e7620-2c92-4dd3-9417-d5da1cf4cded" type="sw-req">
+<tyr-item id="da8e7620-2c92-4dd3-9417-d5da1cf4cded" type="sw-req" status="implemented">
 ```
 
 ### History of an item that is gone

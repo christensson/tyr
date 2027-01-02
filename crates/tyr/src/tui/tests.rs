@@ -36,7 +36,8 @@ mod undo;
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
 /// A write of the terminal UI waits for the project's write lock, held by another
 /// writer, at most 3 s on its UI thread (shortened here), then refuses in the status
-/// line naming the holder by pid, and writes nothing; with the lock free it writes.
+/// line naming the holder by pid, and writes nothing; with the lock free it writes. Asked for
+/// in a question, the write is refused there: it stays open and takes the answer again.
 /// <tyr-link type="verifies" target="cfc525ad-4883-449c-91a3-991c91e3f31b"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -69,7 +70,25 @@ fn a_write_waiting_for_the_lock_gives_up() {
             .unwrap()
             .contains("status=\"review\"")
     );
+    app.focus_key_for_test("SW-BRK-1");
+    app.handle_key(key(KeyCode::Char(' ')));
+    app.handle_key(key(KeyCode::Char('s')));
+    answer(&mut app, "latency");
+    let before = std::fs::read(&file).unwrap();
+    answer(&mut app, "12");
+    let (_, typed, error) = question(&app);
+    let error = error.unwrap();
+    assert!(
+        error.contains(held_for) && error.contains(&named),
+        "{error}"
+    );
+    assert_eq!(
+        (typed.as_str(), std::fs::read(&file).unwrap()),
+        ("12", before)
+    );
     drop(held);
+    app.handle_key(key(KeyCode::Enter));
+    assert!(app.status.contains("latency_ms: 10 → 12"), "{}", app.status);
     let said = app.write_field(&e, "review", None);
     assert!(said.contains("status"), "{said}");
     assert!(
@@ -3204,7 +3223,7 @@ fn coverage_in_check() {
         app.check
             .problems
             .iter()
-            .all(|p| p.diagnostic.file != "requirements/software/brake.md")
+            .all(|p| p.diagnostic.file != "requirements/software/brake-sw.md")
     );
     assert!(
         !app.check
@@ -3737,11 +3756,11 @@ fn check_lists_missing_outgoing_links_by_rule() {
 }
 
 /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
-/// Perspectives and Check: the header tabs and counts; 3 shows what check finds in
+/// Perspectives and Check: the header tabs and counts; 4 shows what check finds in
 /// groups with counts, the selection passing over headings and focusing each problem's
 /// item, enter going on to its links, 1 back to the tree; ✗ and ! beside items in the
 /// tree and the lists; the focused item's problems and the missing link in the pane of
-/// its side; 3 selects the focused item's problem, also from Check's own lists, else
+/// its side; 4 selects the focused item's problem, also from Check's own lists, else
 /// keeps the row selected last and focuses its item; after a fix and a rescan the
 /// problem is gone; a clean project says so.
 /// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"></tyr-link>
@@ -3936,10 +3955,10 @@ fn review_looks_up_the_selected_links_version() {
 }
 
 /// <tyr-item id="948dd674-1b69-478f-a8da-8eabd91dd48f" type="unittest">
-/// The Review perspective: no tab without `review: true`, and 4 says how to turn it
+/// The Review perspective: no tab without `review: true`, and 5 says how to turn it
 /// on; with it the tab counts the links to review, the list groups the suspect links by
 /// target and the unreviewed ones last, the selection focuses the item a link is written
-/// in, shown top right (4 selects the focused item's link, else one to it, and keeps the
+/// in, shown top right (5 selects the focused item's link, else one to it, and keeps the
 /// row back from the Log), and the diff shows what changed in the target since the
 /// reviewed commit; R marks one link reviewed, writes the fingerprint, says how many are
 /// left and moves to the next link of the group, and is refused read-only; Enter goes

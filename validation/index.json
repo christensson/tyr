@@ -3791,7 +3791,7 @@
       "cases": [
         "link-by-key-shared-id"
       ],
-      "hash": "8622f8bc228464e0",
+      "hash": "41cfd97c95e3505f",
       "id": "eaede578-f54c-499c-a81b-9114fd9d7c3f",
       "key": "SW-CHECK-55",
       "title": "`check --fix` never guesses",
@@ -3907,7 +3907,7 @@
         "link-cycle",
         "link-cycle-shared-key"
       ],
-      "hash": "1ca06ab899c8aba5",
+      "hash": "ad29115ec80272cc",
       "id": "fc356e8c-6451-4f9b-abf1-71e43cf13722",
       "key": "SW-CHECK-20",
       "title": "Link cycles",
@@ -4564,7 +4564,7 @@
         "events-runs-unlinked",
         "invalid-expect-each"
       ],
-      "hash": "719e8ca9229fefa9",
+      "hash": "ff945fc2a8c9a141",
       "id": "95ddfce5-9791-4c49-be43-52c034ebf68e",
       "key": "SW-EVT-16",
       "title": "The runs a result is expected in",
@@ -5136,7 +5136,7 @@
         "unscanned-tag",
         "upper-case-extension"
       ],
-      "hash": "f9c472c2242d3cb6",
+      "hash": "540c77453bcf34c0",
       "id": "46c6c6e5-a7a6-4bed-9492-d14bd6caa245",
       "key": "SW-SCAN-1",
       "title": "Project scan",
@@ -5236,7 +5236,7 @@
         "old-fingerprint",
         "reviewed-links"
       ],
-      "hash": "79ed630f4165cf15",
+      "hash": "ab945c0b01dba231",
       "id": "b01830d1-a2af-4fd3-b4f5-fc25fc4079eb",
       "key": "SW-PARSE-8",
       "title": "Fingerprint of a reviewed link",

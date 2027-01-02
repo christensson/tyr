@@ -1040,8 +1040,10 @@ mod tests {
     /// Plain keys: that of an item whose id another item has, or is no UUID, stays plain text, a
     /// sound one's becomes a reference. A link that was current stays reviewed where only that
     /// changed its target's text; one to the first of two items with an id that was suspect
-    /// before stays so, though the other has the text that was reviewed.
+    /// before stays so, though the other has the text that was reviewed, and one without a
+    /// review stays without.
     /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
     /// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1053,7 +1055,9 @@ mod tests {
                 + &item("req", "foo", "R-3", "no id")
                 + &item("req", &id(4), "R-4", "see R-2")
         };
-        let tests = item("test", &id(9), "T-1", "T") + &item("test", &id(8), "T-2", "T");
+        let tests = item("test", &id(9), "T-1", "T")
+            + &item("test", &id(8), "T-2", "T")
+            + &item("test", &id(7), "T-3", &link(&id(4)));
         let plain = "plain_keys: fix\n";
         project(
             d.path(),
@@ -1077,6 +1081,9 @@ mod tests {
         let suspect = said(&done, Code::SuspectLink);
         assert_eq!(suspect.len(), 1, "{suspect:?}");
         assert!(suspect[0].contains("R-1"), "{suspect:?}");
+        let unreviewed = said(&done, Code::UnreviewedLink);
+        assert_eq!(unreviewed.len(), 1, "{unreviewed:?}");
+        assert!(unreviewed[0].contains("R-4"), "{unreviewed:?}");
     }
 
     /// <tyr-item id="c6d0b8f5-f830-4816-afa6-4da66b007c03" type="unittest">
@@ -1179,6 +1186,9 @@ mod tests {
     /// each in turn, the first, a middle or the last file: every other file is as without the
     /// failure, the file is named once with why, and the next `--fix` does what was left, after
     /// which another writes nothing. A disk error ends it, naming the files written before.
+    /// Among the fixes are the two that write a fingerprint: again after a key of the target's
+    /// text became a reference, and in the current form for one of the older form.
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
     /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
     /// </tyr-item>
     #[test]

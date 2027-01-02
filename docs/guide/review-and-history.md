@@ -99,7 +99,9 @@ In the terminal UI and the browser time passes while you choose. If the target c
 between your choice and the write, the link is written, but to be reviewed: `linked refines
 SYS-BRK-1, to be reviewed: it changed since you chose it`. Review then shows the text it has now.
 
-`check --fix` never writes one: a fingerprint says that someone looked.
+`check --fix` never reviews a link for you: a fingerprint says that someone looked. It writes one
+again only on a link whose review was current before: when it made [keys in the target's text
+references](items.md#references-in-text), and to bring an older form up to date.
 
 ### Many links at once
 

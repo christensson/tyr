@@ -905,7 +905,7 @@ mod tests {
     /// above stands over, an argument's line is taken for that code, and no line in a
     /// function's body is offered as a test, such as one after a `);`.
     /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
-    /// <tyr-link type="verifies" target="f717bac5-4d24-45e4-8d9b-312f19cc71ad"></tyr-link>
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
     /// </tyr-item>
     #[test]
     fn an_attribute_is_one_with_its_arguments() {

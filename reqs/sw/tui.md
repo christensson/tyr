@@ -751,7 +751,7 @@ The terminal UI shall compare the project before and after every rescan and keep
 
 ### A write waiting for the lock in the terminal UI
 
-A write of the terminal UI shall wait for the project's write lock at most 3 s (less when `TYR_LOCK_WAIT` says so), since it waits on the thread that draws and reads keys: when it still waits after 1.5 s it shall say whom it waits for in the status line at once, and at the limit refuse in the status line with the error naming the holder, keeping a value edited in the editor in its file. Stopping once its terminal went away shall wait for a write under way at most 30 s.
+A write of the terminal UI shall wait for the project's write lock at most 3 s (less when `TYR_LOCK_WAIT` says so), since it waits on the thread that draws and reads keys: when it still waits after 1.5 s it shall say whom it waits for in the status line at once, and at the limit refuse with the error naming the holder, in the question that asked for the write, which stays open (SW-TUI-14), or in the status line where none is open, keeping a value edited in the editor in its file. Stopping once its terminal went away shall wait for a write under way at most 30 s.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-42</tyr-field>

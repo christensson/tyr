@@ -739,11 +739,10 @@ fn what_cannot_be_changed_together_is_said_first() {
     std::fs::write(&file, &text).unwrap();
     app.rescan().unwrap();
     choose(&mut app, "type == \"a\"");
-    if chosen(&app).contains(&"A-7".to_string()) {
-        action(&mut app, 's');
-        let fix = "has no id: `tyr check --fix`";
-        assert!(app.status.contains(fix), "{}", app.status);
-    }
+    assert!(chosen(&app).contains(&"A-7".to_string()));
+    action(&mut app, 's');
+    let fix = "has no id: `tyr check --fix`";
+    assert!(app.status.contains(fix), "{}", app.status);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
 
