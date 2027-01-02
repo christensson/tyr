@@ -47,6 +47,7 @@ fn completion() {
 /// <tyr-item id="a36dc1dd-427d-44fe-b3e3-a40e9ecd79ed" type="integrationtest" runs_on="linux, macos">
 /// With TYR_CONFIG naming a tyr-config.yml, `tyr edit` and `tyr create --edit` run the
 /// configured editor with the item's file, line and column, and `tyr config` shows it.
+/// `tyr edit` exits with 1 when the editor leaves an error in the file.
 /// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"></tyr-link>
 /// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"></tyr-link>
 /// </tyr-item>
@@ -102,6 +103,14 @@ fn editor_from_user_config() {
         last.ends_with(&format!("{} +2 c1\n", d.path().join("notes.md").display())),
         "{last}"
     );
+
+    // An editor that breaks a link.
+    let breaks =
+        "#!/bin/sh\nsed 's/7712bd70/00000000/' \"$1\" > \"$1.new\" && mv \"$1.new\" \"$1\"\n";
+    std::fs::write(&script, breaks).unwrap();
+    let (code, out) = run(&["edit", "SW-BRK-2"]);
+    assert!(out.contains("error[dangling-link]"), "{out}");
+    assert_eq!(code, 1, "{out}");
 
     let (_, out) = run(&["config"]);
     assert!(out.contains(&format!("Config {}", cfg.display())), "{out}");

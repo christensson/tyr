@@ -63,7 +63,7 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 
 ### Open an item in the editor
 
-`tyr edit ITEM`, `tyr create --edit` and `e` in the TUI shall open the item's file in the configured editor at the line and column where the item starts, wait for the editor, and then report the file's problems (CLI) or rescan (TUI).
+`tyr edit ITEM`, `tyr create --edit` and `e` in the TUI shall open the item's file in the configured editor at the line and column where the item starts, wait for the editor, and then report the file's problems (CLI) or rescan (TUI). `tyr edit` shall exit with 1 when the file has an error then.
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-5</tyr-field>

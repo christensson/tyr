@@ -428,7 +428,7 @@ Where a version of a project it could match, or with paths one it follows links 
 
 `tyr diff --commit` of a merge shall say, below what it shows of any commit, what the merge does not keep of what the branches it joined changed since they went apart. Each item shall be compared by its id, wherever it stands, part by part: its type, its text, each field and each value of a multiple field, each link and its review, and whether it is obsolete. Told shall be:
 
-- what one branch changed, added or removed and the merge has as it was before, or not at all, unless another branch changed the same part to what the merge has: somebody decided that;
+- what one branch changed, added or removed and the merge has as it was before, or not at all, unless another branch changed the same part to what the merge has: somebody decided that. Of a text that the two branches of a merge changed in different lines, where the merge has that of one, the other's change shall be told all the same: nobody had to choose;
 - what every branch still had and the merge has not;
 - an item that one branch made obsolete or removed while another changed what a review of it looks at;
 - an item that is decided (a value under `done:` in the model) with another content than on any branch that has it decided so, such as an agreed text that another branch reworded (`joined` in JSON): nobody decided that content. Content is the type, the text and the fields that count in a review, but not how far the item is (a field with `done:`, `status`). Where a branch or the commit they went apart at has the two together, nothing shall be said of it, nor of a value that no branch has: it was given in the merge, to what stands there;

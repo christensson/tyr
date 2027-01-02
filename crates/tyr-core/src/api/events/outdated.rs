@@ -1129,7 +1129,8 @@ mod tests {
     /// <tyr-item id="6b2cfff8-67c9-4794-93a7-8476b5cff129" type="unittest">
     /// Only a change of what a reviewer reads marks a pass: not an item moved to another
     /// file, a link or an item added, nor a field whose type the model changed, though
-    /// its value then reads as another kind; a field's value does. A requirement new since the
+    /// its value then reads as another kind; a field's value does, but for a test that passed
+    /// again in a run without a commit. A requirement new since the
     /// run is marked, and one whose file version control holds as a stand-in (Git LFS) is
     /// not, since what it said is not known.
     /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
@@ -1167,6 +1168,9 @@ mod tests {
         assert_eq!(outdated(&second), 0, "the last commit: not known");
         commit(&dir);
         assert_eq!(outdated(&second), 1, "a field's value");
+        let r = judged(&dir, 2, &[&second, ""], &mut Versions::default());
+        let counts = [Status::OutdatedPass, Status::Pass].map(|s| count(&r, s));
+        assert_eq!(counts, [0, 2], "passed again, in a run without a commit");
         std::fs::write(dir.join("sub/moved.md"), &moved).unwrap();
         // The second requirement is not in the commit: its file there is empty, then a
         // pointer to what Git LFS keeps elsewhere.

@@ -433,11 +433,12 @@ fn a_change_that_is_there_is_not_called_gone() {
 
 /// <tyr-item id="d90b4f27-6ae3-4c51-8b1d-2e7f35c08a96" type="integrationtest">
 /// The shapes a history can have: several branches joined at once, two that went apart at two
-/// commits, branches without a common commit, a further worktree, a project in a subdirectory
-/// and one in a submodule are answered as a merge of two is. In a clone without the commits
-/// joined, `diff --commit` says that it is not known and how to fetch them, and `check` is
-/// silent, as it is in a rebase, a cherry-pick, a squash, a fast-forward, without `vcs: git`,
-/// without a repository and without a commit.
+/// commits, which changed two parts of one item, two that changed other lines of one text,
+/// branches without a common commit, a further worktree, a project in a subdirectory and one in
+/// a submodule are answered as a merge of two is. In a clone without the commits joined,
+/// `diff --commit` says that it is not known and how to fetch them, and `check` is silent,
+/// as it is in a rebase, a cherry-pick, a squash, a fast-forward, without `vcs: git`, without a
+/// repository and without a commit.
 /// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
 /// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
 /// </tyr-item>
@@ -478,11 +479,14 @@ fn merges_of_every_shape_are_answered() {
     assert_eq!(told(&p, "HEAD"), ["changed S-2 limit", "changed S-3 limit"]);
 
     // One and two joined into each other, then each result once more: two starts.
+    // Each changed another part of S-1.
+    branch(&p, "title", "two", |p| set(p, &["S-1", "--title", "Slats"]));
     sure(&p, &["switch", "-q", "-c", "x", "one"]);
-    sure(&p, &["merge", "-q", "--no-ff", "-m", "x", "two"]);
-    sure(&p, &["switch", "-q", "-c", "y", "two"]);
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "x", "title"]);
+    sure(&p, &["switch", "-q", "-c", "y", "title"]);
     sure(&p, &["merge", "-q", "--no-ff", "-m", "y", "one"]);
     set(&p, &["S-3", "-f", "limit=33"]);
+    set(&p, &["S-1", "--title", "Ailerons", "-f", "limit=31"]);
     commit(&p, "y more");
     sure(&p, &["switch", "-q", "x"]);
     assert_eq!(
@@ -495,7 +499,17 @@ fn merges_of_every_shape_are_answered() {
     assert_eq!((said(&p).as_str(), told(&p, "HEAD")), ("", vec![]));
     sure(&p, &["reset", "-q", "--hard", "HEAD~1"]);
     sure(&p, &["merge", "-q", "-s", "ours", "-m", "Criss-cross", "y"]);
-    named(&p, "S-3");
+    named(&p, "S-1, S-3");
+    let both = ["changed S-1 text+limit", "changed S-3 limit"];
+    assert_eq!(told(&p, "HEAD"), both);
+
+    // Both changed the text of S-1, in other lines: nobody had to choose.
+    branch(&p, "words", "main", |p| {
+        in_place(p, "The text of Flaps.", "The flaps move.")
+    });
+    sure(&p, &["merge", "-q", "-s", "ours", "-m", "Words", "title"]);
+    named(&p, "S-1, S-2");
+    assert_eq!(told(&p, "HEAD"), ["changed S-1 text", "changed S-2 limit"]);
 
     // A further worktree of the repository, while its merge waits and after.
     let away = tempfile::tempdir().unwrap();

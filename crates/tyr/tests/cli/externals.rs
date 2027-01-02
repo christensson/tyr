@@ -583,7 +583,9 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
 /// <tyr-item id="bfc5d145-bfd0-4ecd-819a-be531f632eef" type="integrationtest">
 /// Without the customer project, `coverage` and `info` do not show its rule as covered:
 /// it reads `not checked` (also limited to paths), has no percent in JSON, is not counted
-/// as met in the last line, and `check --strict` fails on the unavailable project.
+/// as met in the last line, and `check --strict` fails on the unavailable project, also with
+/// `--errors`, which does not list the warning, and limited to a folder that the warning is not
+/// in. `coverage --strict` fails where every item counted has its link and one is left out.
 /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -630,7 +632,40 @@ fn coverage_without_an_external_project() {
         r.stdout
     );
     assert_eq!(tyr(p, &["check"]).code, 0);
-    assert_eq!(tyr(p, &["check", "--strict"]).code, 1);
+    for (more, says) in [
+        (&[][..], "warning[external-unavailable]"),
+        (&["--errors"], "1 warning (not listed)"),
+        (&["requirements/system"], "warning[external-unavailable]"),
+    ] {
+        let r = tyr(p, &[&["check", "--strict"], more].concat());
+        assert_eq!(r.code, 1, "{more:?}: {}", r.stdout);
+        assert!(r.stdout.contains(says), "{more:?}: {}", r.stdout);
+    }
+
+    // One of two links goes there: the other item has its link, and that is not all.
+    let model = read(p, "tyr-model.yaml");
+    let both = "    from: sw_req\n    to: [sys_req, 'tyr/brake-customer-reqs:customer_req']\n";
+    let now = model.replace("    from: sw_req\n    to: sys_req\n", both);
+    assert_ne!(now, model);
+    std::fs::write(path(p, "tyr-model.yaml"), now).unwrap();
+    let f = "requirements/software/brake-sw.md";
+    let text = read(p, f);
+    let there = "bb96ba9b-8eb4-426b-8120-42d1808688eb\" project=\"tyr/brake-customer-reqs\"";
+    let now = text.replace("90d90628-8b5a-426d-8caf-9f707e50f4ff\"", there);
+    assert_ne!(now, text);
+    std::fs::write(path(p, f), now).unwrap();
+    let args = ["coverage", "--rule", "refines"];
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains(": 1/1 (100%)\n"), "{}", r.stdout);
+    let r = tyr(p, &[&args[..], &["--strict"]].concat());
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("not checked: links into tyr/brake-customer-reqs (not available)"),
+        "{}",
+        r.stdout
+    );
 }
 
 /// <tyr-item id="7f3b9d2e-1c4a-4e86-b5d0-8a2e6c9f1b37" type="integrationtest">

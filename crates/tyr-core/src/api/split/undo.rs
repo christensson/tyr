@@ -337,8 +337,8 @@ mod tests {
     /// <tyr-item id="eb5de25e-4fa5-4e94-8e60-595fc637d038" type="unittest">
     /// With one of its files another by now, however little, also one put in place of a file or
     /// removed, a split is not taken back, nor offered: every file stays as it is and the changed
-    /// one is named. So it is while an item written since leads to the new one. Once that is as
-    /// the split left it, it can be taken back.
+    /// one is named. So it is while an item written since leads to the new one, with its second
+    /// link too. Once that is as the split left it, it can be taken back.
     /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -387,6 +387,10 @@ mod tests {
             super::super::tests::test(20, &link.replace(&new, "R-3")),
         )
         .unwrap();
+        refused(&mut ws, "“Test 20” leads to R-3 by now");
+        // Not with its first link.
+        let links = format!("{}\n{link}", link.replace(&new, "R-2"));
+        std::fs::write(&p, super::super::tests::test(20, &links)).unwrap();
         refused(&mut ws, "“Test 20” leads to R-3 by now");
         for of in [new.as_str(), "R-3"] {
             let text = format!("# Notes\n\nSee <tyr-ref target=\"{of}\"/>.\n");

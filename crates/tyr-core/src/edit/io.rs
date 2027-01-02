@@ -692,8 +692,10 @@ mod tests {
     /// <tyr-item id="bc9cc924-5037-4ad5-a2f8-8d8a4e2ed829" type="unittest">
     /// The files written on a thread since a mark are given each once, in order; a mark
     /// of another thread, or one older than the files kept, gives none, so that the
-    /// workspace reads everything instead.
+    /// workspace reads everything instead. A write over another text than the one read is refused,
+    /// also over one as long, and is none of them.
     /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
     /// </tyr-item>
     #[test]
     fn files_written_since_a_mark() {
@@ -714,6 +716,10 @@ mod tests {
             write(&b, Was::Text(b"B"), "BB").unwrap_err().kind,
             crate::ErrorKind::Conflict
         );
+        // As long as what was read, but not the same: another program's.
+        let other = write(&a, Was::Text(b"AB"), "CC").unwrap_err();
+        assert_eq!(other.kind, crate::ErrorKind::Conflict);
+        assert_eq!(std::fs::read(&a).unwrap(), b"AA");
         assert_eq!(written_since(before), Some(vec![a.clone(), b.clone()]));
         assert_eq!(written_since(between), Some(vec![b.clone(), a.clone()]));
         assert_eq!(written_since(mark()), Some(vec![]));

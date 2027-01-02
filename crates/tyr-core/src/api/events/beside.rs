@@ -291,7 +291,7 @@ mod tests {
     /// At a requirement that passes stands a failed test that links to it with another link, more
     /// than five of them counted, and at no requirement it links to with both links, nor of a test that
     /// is obsolete, passed or has no result. A rule that matches a requirement with a result is said at
-    /// it and counts it once, and at a failed one likewise; beside one out of scope it is not said
+    /// it and counts it once, at a failed one likewise, and one not concluded stays so; beside one out of scope it is not said
     /// twice. No status, count or verdict changes.
     /// <tyr-link type="verifies" target="4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063"></tyr-link>
     /// </tyr-item>
@@ -362,6 +362,11 @@ mod tests {
         assert_eq!(
             words(&judged(dir, &[(B1, "f---")]))[0],
             by(Status::Fail, "")
+        );
+        // Skipped, it has no result that could be excused.
+        assert_eq!(
+            words(&judged(dir, &[(B1, "s---")]))[0],
+            by(Status::NotConcluded, "")
         );
         let r = judged(dir, &[(B1, "--p-")]);
         assert_eq!(words(&r)[0], (Status::OutOfScope, String::new()));

@@ -136,9 +136,10 @@ fn derived_values_read_like_stored_ones() {
 
 /// <tyr-item id="c7f2a9d4-1e6b-4038-95ac-7b3e0d2f8c61" type="integrationtest">
 /// Derived fields are never written: `set` and `create` refuse them with the fields to
-/// set instead; `check` reports a written one (`--fix` removes it), one that cannot be
-/// computed and a derived unique value two items share.
+/// set instead; `check` reports a written one (`--fix` removes it, but not from two items with
+/// one id), one that cannot be computed and a derived unique value two items share.
 /// <tyr-link type="verifies" target="9286a9e8-96a3-4909-a4e0-a84845168d3f"></tyr-link>
+/// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
 /// </tyr-item>
 #[test]
 fn derived_fields_are_never_written() {
@@ -181,6 +182,19 @@ fn derived_fields_are_never_written() {
         "type=\"sw_req\" asil=\"B\" status=\"draft\"",
         "type=\"sw_req\" asil=\"B\" status=\"draft\" label=\"x\"",
     );
+    // Which of two items with one id is meant is not known: both stay as they are.
+    let (one, two) = (
+        "8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"",
+        "53f01fb8-6050-41b0-82f1-4868135b4f67\"",
+    );
+    let twice = text.replace(one, &format!("{two} label=\"y\""));
+    assert_ne!(twice, text);
+    std::fs::write(path(p, f), &twice).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("error[duplicate-id]").count(), 1);
+    assert_eq!(read(p, f), twice);
+
     std::fs::write(path(p, f), &text).unwrap();
     let r = tyr(p, &["check"]);
     assert!(
