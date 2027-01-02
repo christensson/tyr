@@ -143,8 +143,9 @@ fn versions_keep_their_names() {
 /// <tyr-item id="8b6e2a94-3c17-4d5f-a0e8-71f9c2b5d630" type="integrationtest">
 /// Between two versions a link to an item renamed there has its old name when it was removed and
 /// its new one when it was added; an item deleted since is named as it was; a target that only
-/// came later is given by its id, in a diff, a report and a log.
+/// came later is given by its id, in a diff, one by a query too, a report and a log.
 /// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
+/// <tyr-link type="verifies" target="378bda14-6981-4735-afd3-3aa9f78cc71c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn ends_of_links_by_the_version_told_of() {
@@ -179,6 +180,7 @@ fn ends_of_links_by_the_version_told_of() {
     for args in [
         &["diff", "--base", "A", "--head", "B"][..],
         &["diff", "-c", "B"],
+        &["diff", "-c", "B", "--query", "type == \"sw\""],
     ] {
         assert_eq!(
             links(args, "refines →"),

@@ -336,10 +336,14 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
     }
     if r.items.is_empty() {
         out.push(Line::raw(match (v.item.is_some(), r.model.is_empty()) {
-            (true, _) => "The item is in neither version.",
-            (false, true) => "No item changed between these versions.",
-            (false, false) => "No item changed.",
+            (true, _) => "The item is in neither version.".to_string(),
+            (false, true) => format!("{} between these versions.", r.nothing_changed().0),
+            (false, false) => "No item changed.".to_string(),
         }));
+    }
+    // What `--field` or the whitespace setting hides, which must not read as no change.
+    if let Some(line) = r.not_shown() {
+        out.extend(super::ui::wrap_line(Line::raw(line), width as usize));
     }
     fold(&mut out, 0, v, width);
     for (n, d) in r.items.iter().enumerate() {
@@ -821,6 +825,38 @@ mod tests {
     use tyr_core::api::ItemSummary;
     use tyr_core::api::diff::Version;
 
+    /// <tyr-item id="7e3b9d16-5f0a-4c82-b6d1-20c8f4a9e573" type="unittest">
+    /// Where the terminal UI's diff is limited to a field or ignores white space, it says of an
+    /// item what of it did not change and what did.
+    /// <tyr-link type="verifies" target="f177fe2e-48e8-4a0b-8699-cf44a8a22a11"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_a_limited_diff_hides_is_said() {
+        let mut v = view(Vec::new(), None);
+        let r = v.result.as_mut().unwrap();
+        r.items[0].change = ItemChange::Unchanged;
+        r.beside = Some(tyr_core::api::diff::beside::Beside {
+            asked: vec!["asil".into()],
+            items: 1,
+            also: 0,
+            parts: [("text".to_string(), 1)].into(),
+        });
+        let shown = |v: &DiffView| -> Vec<String> {
+            (lines(v, 100).lines.iter()).map(Line::to_string).collect()
+        };
+        let said = "No asil of REQ-1 changed (its text did).".to_string();
+        assert!(shown(&v).contains(&said), "{:?}", shown(&v));
+        v.result.as_mut().unwrap().items.clear();
+        v.item = None;
+        let all = shown(&v);
+        for said in [
+            "No asil of an item changed between these versions.",
+            "Not shown: 1 item, changed only in text",
+        ] {
+            assert!(all.iter().any(|l| l == said), "{all:?}");
+        }
+    }
+
     /// A view of one item, its fields and text changed as given.
     fn view(fields: Vec<FieldDiff>, text: Option<(&str, &str)>) -> DiffView {
         let version = |label: &str| Version {
@@ -829,6 +865,7 @@ mod tests {
         };
         let mut v = DiffView::new(Some("id".into()), Versions::WorkingTree);
         v.result = Some(DiffResult {
+            beside: None,
             narrowed: None,
             not_kept: None,
             test_code: Vec::new(),

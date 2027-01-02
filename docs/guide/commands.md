@@ -764,6 +764,10 @@ fields
   project's document.
 - `--only fields,links,text` and `--field NAME` (an item's field or a document's) limit it, `--summary` gives one row per item
   (field names, links, whether the text changed).
+  What changed in a part you didn't ask for is said, not shown: `No link of SW-1 changed from
+  1a2b3c4d to working tree (its text did).`, and of several items `Not shown: 2 items, changed only
+  in status or text`. So it is with `-w` (`its white space did`). In JSON that is `not_shown`; an
+  item stays `unchanged` there, and `--exit-code` answers for what you asked.
 - `-q QUERY` lists what changed for the items the query finds in the old version or the new
   one, as `tyr list -q` finds them in a checkout of each: the requirements of one variant,
   or of one project ([example](product-lines.md#what-a-release-changes-for-one-project)). An item that `came in` or `went out` is

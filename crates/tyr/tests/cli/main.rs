@@ -15,6 +15,7 @@ mod beside;
 mod broken_links;
 mod check;
 mod create;
+mod diff_parts;
 mod diff_query;
 mod doc;
 mod docs;

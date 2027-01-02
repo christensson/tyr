@@ -418,7 +418,12 @@ fn diff_with_git() {
     );
     // Paths limit it; an item that is gone is still found.
     let r = tyr(p, &["diff", "requirements/software"]);
-    assert!(r.stdout.contains("No item changed"), "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("No item in requirements/software/ changed"),
+        "{}",
+        r.stdout
+    );
     let r = tyr(p, &["diff", "requirements/system", "--only", "links"]);
     assert!(
         r.stdout.contains("- satisfies → CUS-BRK-2") && !r.stdout.contains("-### Brake light"),
@@ -511,7 +516,8 @@ fn diff_with_git() {
     );
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert!(
-        r.stdout.contains("SYS-BRK-1 did not change"),
+        r.stdout.contains("No text of SYS-BRK-1 changed from ")
+            && r.stdout.contains(" (its links and white space did)."),
         "{}",
         r.stdout
     );

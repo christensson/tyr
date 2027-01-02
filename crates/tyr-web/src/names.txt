@@ -11,6 +11,9 @@ AllWritten.reviewed
 Beside.id
 Beside.link
 Beside.name
+Beside@diff.asked
+Beside@diff.items
+Beside@diff.parts
 Caption.asks
 Caption.finds
 Caption.more

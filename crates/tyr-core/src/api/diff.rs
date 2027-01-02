@@ -27,10 +27,12 @@ use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{self, Commit, Vcs};
 use crate::{ErrorKind, Result, bail};
 
+pub mod beside;
 pub mod narrow;
 pub mod stood;
 
 use super::merge::{Merge, NotKept, not_kept};
+use beside::{Beside, Counting};
 
 /// A part of an item that can be compared on its own; `fields` holds its type and whether
 /// it is obsolete too.
@@ -317,6 +319,10 @@ pub struct DiffResult {
     /// changed in no item; absent when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
+    /// With `only`, `fields` or `ignore_whitespace`: what changed in parts not asked for, and is
+    /// not shown; absent when nothing did.
+    #[serde(default, rename = "not_shown", skip_serializing_if = "Option::is_none")]
+    pub beside: Option<Beside>,
     /// With `query`: what it found and what is not listed.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub narrowed: Option<narrow::Narrowed>,
@@ -570,6 +576,20 @@ pub(super) fn diff_given(
         None => item_diffs(ws, &v, &ids, &sel, &opts, &ends, single),
     };
     items.extend(documents);
+    let mut beside = Counting::of(&sel, &opts);
+    if let Some(b) = beside.as_mut().filter(|_| untouched.is_none()) {
+        // A document is listed as its own, or is the one asked for.
+        let in_scope = |d: &ItemDiff| match single {
+            true => items
+                .iter()
+                .any(|i| i.item.file == d.item.file && ids.is_empty()),
+            false => {
+                let was = d.moved.as_ref().map(|m| &m.from);
+                scope.contains(&d.item.file) || was.is_some_and(|f| scope.contains(f))
+            }
+        };
+        b.add((project, None), &v, &ids, &in_scope, &items);
+    }
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     // The changes of the projects the model lists, each read through its own version control,
     // as `impact` counts them.
@@ -598,6 +618,7 @@ pub(super) fn diff_given(
                 args,
                 (&sel, &opts),
                 given,
+                beside.as_mut(),
             ) {
                 Ok((d, note)) => {
                     items.extend(d);
@@ -661,6 +682,7 @@ pub(super) fn diff_given(
         last_change,
         model: model_lines,
         outside: outside.filter(|o| o.count > 0),
+        beside: beside.and_then(Counting::done),
         narrowed: None,
         not_kept: lost,
         notes,
@@ -858,6 +880,11 @@ fn external_item(
         (old, new) => compare(Some(&ends), m.project, Some(pid), &v, (old, new), sel, opts),
     };
     names.checked()?;
+    let mut beside = Counting::of(sel, opts);
+    if let Some(b) = beside.as_mut().filter(|_| !untouched) {
+        let (ids, d) = (std::slice::from_ref(&name), std::slice::from_ref(&d));
+        b.add((m.project, Some(pid)), &v, ids, &|_| false, d);
+    }
     // As for this project's item: only when everything was compared by default.
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let last_change = (default_versions
@@ -875,6 +902,7 @@ fn external_item(
         last_change,
         model: Vec::new(),
         outside: None,
+        beside: beside.and_then(Counting::done),
         narrowed: None,
         not_kept: None,
         notes: changes.left_out.into_iter().collect(),
@@ -973,6 +1001,21 @@ fn external_doc(
                 .map_or(String::new(), |e| e.near_key().to_string())
         );
     };
+    let opts = Options {
+        ignore_whitespace: args.ignore_whitespace,
+        ..Default::default()
+    };
+    let mut beside = Counting::of(sel, &opts);
+    if let Some(b) = &mut beside {
+        let this = |o: &ItemDiff| o.item.file == d.item.file;
+        b.add(
+            (m.project, Some(pid)),
+            &v,
+            &[],
+            &this,
+            std::slice::from_ref(&d),
+        );
+    }
     Ok(DiffResult {
         vcs: vcs.name().to_string(),
         base,
@@ -982,6 +1025,7 @@ fn external_doc(
         last_change: None,
         model: Vec::new(),
         outside: None,
+        beside: beside.and_then(Counting::done),
         narrowed: None,
         not_kept: None,
         notes: changes.left_out.into_iter().collect(),
@@ -1149,6 +1193,7 @@ fn external_diffs(
     args: &DiffArgs,
     (sel, opts): (&Selection, &Options),
     given: Given,
+    beside: Option<&mut Counting>,
 ) -> Result<(Vec<ItemDiff>, Option<String>)> {
     let model = &project.model;
     let Some(vcs) = names.history(k)? else {
@@ -1211,6 +1256,10 @@ fn external_diffs(
     };
     let ends = Ends::new(names, (k, vcs.as_ref()), &v, at, given).at_home(base, head);
     let items = external_item_diffs(project, pid, &v, sel, opts, &ends);
+    if let Some(b) = beside {
+        let ids: Vec<String> = v.before.keys().cloned().collect();
+        b.add((project, Some(pid)), &v, &ids, &|_| true, &items);
+    }
     Ok((items, changes.left_out))
 }
 

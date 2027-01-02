@@ -30,7 +30,7 @@ change needs, common pitfalls.
   (`merge/joined.rs`: what it joined, a yes beside a content it was not given for)
   (`Watching` asks git once for all projects of a repository; ADR 0068);
   `diff/narrow.rs` a diff by a query, asked of both versions read whole, and what it leaves out
-  (ADR 0066), `diff/stood.rs` in which item a new item's text stood before;
+  (ADR 0066), `diff/beside.rs` what one limited to parts leaves out, and its words, `diff/stood.rs` in which item a new item's text stood before;
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events` (`events/tables.rs` its tables of counts), `report.rs` `tyr report`

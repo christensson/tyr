@@ -49,7 +49,10 @@ pub fn release_notes(r: &DiffResult, made_by: &Word, between: (&str, &str)) -> S
         out.push_str("No change to tell of.\n\n");
     }
 
-    let mut last = narrowed.map_or(Vec::new(), |n| crate::difftext::summary(r, n));
+    let mut last = match narrowed {
+        Some(n) => crate::difftext::summary(r, n),
+        None => r.not_shown().into_iter().collect(),
+    };
     if !quiet.is_empty() {
         last.retain(|l| l != crate::difftext::NOTHING_ELSE);
         let names: Vec<String> = quiet.iter().map(|d| name(d)).collect();

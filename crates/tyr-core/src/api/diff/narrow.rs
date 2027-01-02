@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
+use super::beside::{is_zero, not_shown};
 use super::*;
 use crate::api::history::document::{self, field_words};
 use crate::api::{Snapshot, version};
@@ -79,10 +80,6 @@ pub struct NotShown {
     /// Projects not compared, whose models have nothing the query asks for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,
-}
-
-fn is_zero(n: &usize) -> bool {
-    *n == 0
 }
 
 /// Whether the query finds an item, which is in both versions, in one of them only.
@@ -593,6 +590,7 @@ pub(super) fn diff(
         model: Vec::new(),
         outside: None,
         not_kept,
+        beside: None,
         narrowed: Some(Narrowed {
             query: source.to_string(),
             found: Found {
@@ -1314,26 +1312,6 @@ fn same(a: &Item, b: &Item) -> bool {
         && a.data == b.data
         && fields(a) == fields(b)
         && links(a) == links(b)
-}
-
-/// The parts that changed in `whole` and that `d` does not show, by name.
-fn not_shown(whole: &ItemDiff, d: &ItemDiff) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    if whole.links.len() > d.links.len() {
-        out.push("links".into());
-    }
-    if whole.text.is_some() && d.text.is_none() {
-        out.push("text".into());
-    }
-    out.extend(
-        (whole.fields.iter())
-            .filter(|f| !d.fields.iter().any(|x| x.name == f.name))
-            .map(|f| f.name.clone()),
-    );
-    if whole.formatting_only && !d.formatting_only {
-        out.push("formatting".into());
-    }
-    out
 }
 
 #[cfg(test)]

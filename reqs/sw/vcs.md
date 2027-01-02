@@ -157,12 +157,28 @@ Where a link is in both of two versions of an item and has no longer the fingerp
 
 ### The diff command
 
-`tyr diff` shall take an item or paths as `tyr log` does, `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `--query` for what a query finds (SW-VCS-25), `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style, a long field (SW-VCS-7) with its change below its name, indented, laid out in that style with the context lines asked for. Columns shall be counted as a terminal does: a wide character takes two, and a combining mark stays with its character. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. A version given in place of the item (`tyr diff HEAD~1`) shall be refused with the `tyr diff --base` that compares with it. The operation shall also be an MCP read tool. `--markdown` (command line only) shall write the changes as a draft of release notes: what is new, changed (with the changed words marked), now applies and no longer applies, of all items or those of `--query`, by title and key, with the reason where an item did not change itself; what makes it incomplete shall stand where a reader of the notes sees it, and in comments that it is a draft and no evidence, the command, and what is left out, counted.
+`tyr diff` shall take an item or paths as `tyr log` does (with paths it shall compare each item that stands in them in either version, so also one that was moved out of them), `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `--query` for what a query finds (SW-VCS-25), `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style, a long field (SW-VCS-7) with its change below its name, indented, laid out in that style with the context lines asked for. Columns shall be counted as a terminal does: a wide character takes two, and a combining mark stays with its character. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. A version given in place of the item (`tyr diff HEAD~1`) shall be refused with the `tyr diff --base` that compares with it. The operation shall also be an MCP read tool. `--markdown` (command line only) shall write the changes as a draft of release notes: what is new, changed (with the changed words marked), now applies and no longer applies, of all items or those of `--query`, by title and key, with the reason where an item did not change itself; what makes it incomplete shall stand where a reader of the notes sees it, and in comments that it is a draft and no evidence, the command, and what is left out, counted.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-8</tyr-field>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 <tyr-link type="refines" target="f18049b0-19ee-4c5d-a367-7ef132c1f64d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f177fe2e-48e8-4a0b-8699-cf44a8a22a11" type="sw-req" status="implemented">
+```
+
+### What a limited diff leaves out
+
+A diff limited to parts, to fields or by ignoring white space (`only`, `fields`, `ignore_whitespace`) shall not say of an item that it did not change where it did in a part that was not asked for. Of one item it shall say what did not change and what did: `No link of SW-1 changed from 1a2b3c4d to working tree (its text did)`. Of several it shall count the items that changed only in such parts, and those listed that changed there too, and name the parts (`not_shown` in JSON, with what was asked; absent where nothing is left out), those of other projects it compares included. Limited to paths, a diff without a change shall name them: `No item in reqs/ changed`. The terminal UI shall say the same.
+
+Whether something differs (`--exit-code`, `unchanged` of an item in JSON) shall be told of the parts asked for alone.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-33</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 </tyr-item>
 ```
 
@@ -391,7 +407,7 @@ While nothing changes, they shall start no program for it: git is asked where th
 
 ### A diff limited by a query
 
-`tyr diff --query QUERY` (MCP `query`) shall list the changed items that the query finds in the old or the new version, as `tyr list --query` finds them in a checkout of that version, `selected`, links, derived fields and other projects at their versions included (SW-PROJ-14; a nested repository at the commit recorded for it), and the items it finds in one of the two only, marked as come in or gone out, also when they did not change themselves, then with what did it: their document's fields, a derived field, a selection item. Without `--base`, another project shall be compared from the version that stands for the last commit. With paths, an item shall be in them in either version; an item given beside a query shall be refused, and `--tui`.
+`tyr diff --query QUERY` (MCP `query`) shall list the changed items that the query finds in the old or the new version, as `tyr list --query` finds them in a checkout of that version, `selected`, links, derived fields and other projects at their versions included (SW-PROJ-14; a nested repository at the commit recorded for it), and the items it finds in one of the two only, marked as come in or gone out, also when they did not change themselves, then with what did it: their document's fields, a derived field, a selection item. The items at the ends of their links shall be named as without a query (SW-VCS-6). Without `--base`, another project shall be compared from the version that stands for the last commit. With paths, an item shall be in them in either version; an item given beside a query shall be refused, and `--tui`.
 
 It shall name the query first, and last give how many items the query finds in each version (where something was not compared, none in the versions compared, never none in either), how many it finds changed only in parts not asked for (`--only`, `--field`, `-w`), with their names, what new items have in such parts, how many changed items it does not find, by type (also those in files that the model here does not read), and the number of the models' changes, also when it lists nothing. What brings an item in or out shall be shown also in a field not asked for.
 

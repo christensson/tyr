@@ -4,6 +4,7 @@
 
 use anstyle::{AnsiColor, Style};
 use tyr_core::api::command_word;
+use tyr_core::api::diff::beside::{listed, not_shown_line};
 use tyr_core::api::diff::narrow::{InQuery, Narrowed};
 use tyr_core::api::diff::{
     DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff, Version,
@@ -89,28 +90,7 @@ pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
     }
     let mut out = vec![found];
     let l = &n.left_out;
-    let named = |parts: Vec<&str>, and: &str| match parts.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} {and} {last}", rest.join(", ")),
-        _ => parts.concat(),
-    };
-    let parts = || l.parts.keys().map(String::as_str).collect::<Vec<_>>();
-    match (l.items, l.also) {
-        (0, 0) => {}
-        (0, also) => out.push(format!(
-            "Not shown: {} of {} above, changed too",
-            named(parts(), "or"),
-            items(also)
-        )),
-        (n, also) => out.push(format!(
-            "Not shown: {} it finds, changed only in {}{}",
-            items(n),
-            named(parts(), "or"),
-            match also {
-                0 => String::new(),
-                a => format!("; {} above changed there too", items(a)),
-            }
-        )),
-    }
+    out.extend(not_shown_line((l.items, l.also), " it finds", &l.parts));
     if !l.of_new.is_empty() {
         let all: Vec<String> = l.of_new.iter().map(|(p, n)| format!("{p} ({n})")).collect();
         out.push(format!("Not shown of new items: {}", all.join(", ")));
@@ -136,7 +116,7 @@ pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
     if !l.projects.is_empty() {
         rest.push(format!(
             "what changed in {}, whose models have nothing it asks for",
-            named(l.projects.iter().map(String::as_str).collect(), "and")
+            listed(l.projects.iter().map(String::as_str), "and")
         ));
     }
     match rest.is_empty() {
@@ -218,17 +198,17 @@ impl DiffText<'_> {
                                 command.text().unwrap_or(tyr_core::shell::NOT_SHOWN)
                             )
                         }
-                        None => format!(
-                            "{name} did not change from {} to {}.\n",
-                            r.base.label, r.head.label
-                        ),
+                        None => {
+                            let (what, other) = r.nothing_changed();
+                            let other = other.map_or(String::new(), |o| format!(" ({o})"));
+                            format!("{what} from {} to {}{other}.\n", r.base.label, r.head.label)
+                        }
                     }
                 }
                 None => {
-                    let mut out = format!(
-                        "No item changed from {} to {}.\n",
-                        r.base.label, r.head.label
-                    );
+                    let (what, _) = r.nothing_changed();
+                    let mut out = format!("{what} from {} to {}.\n", r.base.label, r.head.label);
+                    out.extend(r.not_shown().map(|l| format!("{l}\n")));
                     out.extend(outside(r).map(|l| format!("{l}\n")));
                     for n in &r.notes {
                         out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
@@ -246,6 +226,7 @@ impl DiffText<'_> {
             out.push('\n');
             self.item(&mut out, d, r.head.commit.is_none());
         }
+        out.extend(r.not_shown().map(|l| format!("\n{l}\n")));
         out.extend(outside(r).map(|l| format!("\n{l}\n")));
         if !r.notes.is_empty() {
             out.push('\n');
