@@ -100,7 +100,8 @@ pub struct ListResult {
     /// The paths that limited the list, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
-    /// Values asked for that the model has no more, with how many items still have each.
+    /// Values asked for that the model has no more, with how many items still have each; an
+    /// `offset` past the last item.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     /// With `search` alone, found in no item here: the projects of the model's `externals`
@@ -648,7 +649,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         mut found_in,
         dropped,
     } = matching(ws, &w, k, &scope, args)?;
-    let notes: Vec<String> = dropped.iter().map(Dropped::note).collect();
+    let mut notes: Vec<String> = dropped.iter().map(Dropped::note).collect();
     // Only the words say what is looked for: with another filter, that may be why.
     let alone = candidates.is_empty()
         && k == 0
@@ -734,7 +735,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     sorted(&mut candidates, &order, args, |i, n| {
         sort::item_value(p, &p.items[i], n)
     });
-    page(&mut candidates, args);
+    notes.extend(page(&mut candidates, args, "item"));
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
         let listed = crate::users::Listed::new(&w);
@@ -940,13 +941,20 @@ fn sorted(
     sort::sort_by_keys(candidates, &keys, &descending, upto);
 }
 
-/// The page `offset` and `limit` ask for.
-fn page(candidates: &mut Vec<usize>, args: &ListArgs) {
+/// The page `offset` and `limit` ask for; a note where it begins behind the last of `what`, so
+/// that an empty answer with their number does not read as a page of them.
+fn page(candidates: &mut Vec<usize>, args: &ListArgs, what: &str) -> Option<String> {
+    let all = candidates.len();
+    let note = args.offset.filter(|n| *n >= all && all > 0).map(|n| {
+        let (s, are) = if all == 1 { ("", "is") } else { ("s", "are") };
+        format!("offset {n} leaves none to list: there {are} {all} {what}{s}")
+    });
     let skip = args.offset.unwrap_or(0).min(candidates.len());
     candidates.drain(..skip);
     if let Some(n) = args.limit {
         candidates.truncate(n);
     }
+    note
 }
 
 /// A document as `list` gives it: type `tyr-doc`, its path as key and file, its id (the
@@ -1078,7 +1086,9 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
     sorted(&mut candidates, &order, args, |i, n| {
         sort::doc_value(p, &p.docs[i], n)
     });
-    page(&mut candidates, args);
+    let notes: Vec<String> = page(&mut candidates, args, "document")
+        .into_iter()
+        .collect();
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
         let rows: Vec<Vec<serde_json::Value>> = candidates
@@ -1110,7 +1120,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             groups: None,
             groups_overlap: false,
             scope: scope_labels,
-            notes: Vec::new(),
+            notes,
             elsewhere: Vec::new(),
         });
     }
@@ -1121,7 +1131,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         groups: None,
         groups_overlap: false,
         scope: scope_labels,
-        notes: Vec::new(),
+        notes,
         elsewhere: Vec::new(),
         items: candidates
             .into_iter()

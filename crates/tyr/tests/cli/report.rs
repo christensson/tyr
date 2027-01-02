@@ -194,6 +194,47 @@ fn report_markdown_folds_and_marks() {
     assert_eq!(wrong.code, 2);
 }
 
+/// <tyr-item id="d41a8e07-6b25-4f9c-93d8-0a7c2e5f1b64" type="integrationtest">
+/// An option that changes nothing in the report asked for is refused, with what it is for, in a
+/// change report or one of a baseline, also one with `--since`; given in the other report it is
+/// taken, and so is the default marks' name in both.
+/// <tyr-link type="verifies" target="f13b4e0e-d871-40a6-8a66-76b412b7835f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_option_that_changes_nothing_is_refused() {
+    let d = example();
+    let p = d.path();
+    if !committed(&d) {
+        return;
+    }
+    let base = &["--base", "HEAD"][..];
+    let words = "word diffs of a change report: give --base REV";
+    let columns = "--field adds columns to the lists of a baseline report";
+    for (option, other, mine, why) in [
+        (["--diff-limit", "9"], &[][..], base, words),
+        (["--diff-limit", "300"], &["--since", "HEAD"], base, words),
+        (["--diff-marks", "markdown"], &[], base, words),
+        (
+            ["--diff-marks", "markdown"],
+            &["--since", "HEAD"],
+            base,
+            words,
+        ),
+        (["--field", "asil"], base, &["--since", "HEAD"], columns),
+    ] {
+        let run = |more: &[&str]| tyr(p, &[&["report"], more, &option[..]].concat());
+        let r = run(other);
+        assert_eq!((r.code, r.stdout.as_str()), (2, ""), "{option:?} {other:?}");
+        assert!(r.stderr.contains(why), "{}", r.stderr);
+        let r = run(mine);
+        assert!(r.code < 2, "{option:?} {mine:?}: {}", r.stderr);
+    }
+    for of in [&[][..], base] {
+        let r = tyr(p, &[&["report", "--diff-marks", "html"], of].concat());
+        assert!(r.code < 2, "{}", r.stderr);
+    }
+}
+
 /// <tyr-item id="9ea929cf-726d-47f9-ad29-153d523bb6bb" type="integrationtest">
 /// Report names model and input changes: with the brake example and its customer's
 /// project in one repository, a rule set to `warn` is named as

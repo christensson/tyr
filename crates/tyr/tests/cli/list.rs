@@ -332,7 +332,7 @@ fn list_answers_sized_to_the_question() {
 }
 
 /// <tyr-item id="4f2b9c71-0d3e-4a86-b5c2-7e1f9a3d6b58" type="integrationtest">
-/// `list --offset` skips matches before `--limit` and says how many matched; `--search`
+/// `list --offset` skips matches before `--limit` and says how many matched, and that an offset past the last leaves none; `--search`
 /// keeps the items whose title, key or text holds every word in any case (those with
 /// every word in the title or key first), or the documents whose title or key does, with
 /// the other filters.
@@ -355,6 +355,24 @@ fn list_pages_and_words() {
     assert_eq!(keys(&["--offset", "99"]), Vec::<String>::new());
     let j = tyr(p, &["list", "--offset", "1", "--format", "json"]).json();
     assert_eq!(j["count"], all.len(), "{j}");
+    // Past the last one: said, since the count alone reads as an answer.
+    let n = all.len();
+    let past = format!("{n} items\nnote: offset {n} leaves none to list: there are {n} items\n");
+    assert_eq!(tyr(p, &["list", "--offset", &n.to_string()]).stdout, past);
+    let last = (n - 1).to_string();
+    assert!(
+        !tyr(p, &["list", "--offset", &last])
+            .stdout
+            .contains("note:")
+    );
+    let docs = tyr(p, &["list", "--type", "tyr-doc", "--offset", "99"]).stdout;
+    assert!(
+        docs.contains("note: offset 99 leaves none to list: there are"),
+        "{docs}"
+    );
+    assert!(docs.contains(" documents\n"), "{docs}");
+    let count = tyr(p, &["list", "--count", "--offset", "99"]).stdout;
+    assert_eq!(count, format!("{n} items\n"));
     // Every word in the title first; then those with a word only in the text.
     assert_eq!(
         keys(&["--search", "PEDAL brake"]),

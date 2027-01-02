@@ -918,6 +918,9 @@ any:
 | options | `--since v0.9 --strict --field status --events "results/*.log"` |
 ```
 
+An option that would change nothing is refused: `--field` is for a
+report of a baseline, `--diff-marks markdown` and `--diff-limit` are for one of a change.
+
 A baseline of a project whose model judges test results says in its first line when it was given none:
 `Events: none given`, in JSON `events_not_given` of the verdict. Covered then means linked to a
 test, whether or not that test ever ran.

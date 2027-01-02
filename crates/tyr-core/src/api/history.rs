@@ -1741,6 +1741,13 @@ pub fn log_each(
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
     check_fields(&models_compared(ws), "compared", &args.fields)?;
+    if args.limit == Some(0) {
+        bail!(
+            InvalidInput,
+            "a limit of 0 lists no commit: give 1 or more, or for the uncommitted changes alone \
+             a depth of 0 (`tyr log --depth 0`)"
+        );
+    }
     // It would give the same `next` back: no step further.
     if matches!(args.depth, Some(Depth::Commits(0))) && args.next.is_some() {
         bail!(

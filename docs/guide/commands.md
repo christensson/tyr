@@ -706,7 +706,7 @@ differ in it from every branch it joined, if any ([more](review-and-history.md#a
   leave out commits that changed nothing in those parts.
 - `--depth` says how many commits of the history it looks back over (for an item, of those
   that changed it; default 1000, `all` to its beginning, 0 for the uncommitted changes
-  only), `-n` how many it lists at most (default 20).
+  only), `-n` how many it lists at most (1 or more, default 20).
 - `--since` lists only the commits since a date or a version: "what changed last week?" is
   `tyr log --since "1 week ago"`. A date is a day (`2026-12-19`, its beginning), a day with a
   time (`2026-12-19 14:00`), `today`, `yesterday`, or `3 days ago` in minutes to years; a
@@ -997,7 +997,7 @@ its document's layout places, as `tyr doc --item-text` gives them, `tyr-found-in
 `--search` the fields that alone hold a word), `--count` only the
 number, `--group-by stakeholder,priority` the number per combination of values, `--limit N`
 the first N items together with how many there are in all, and `--offset N` skips N first,
-so that `--offset 200 --limit 200` is the second page of 200.
+so that `--offset 200 --limit 200` is the second page of 200; past the last item a note says so.
 
 ```sh
 tyr list -q 'type == "stk_req"' --group-by priority       # how many musts, shoulds, mays

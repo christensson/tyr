@@ -189,14 +189,14 @@ pub struct ReportArgs {
     /// Only these sections.
     #[serde(default, deserialize_with = "one_or_more")]
     pub sections: Vec<Section>,
-    /// A field shown for each item, and beside each gap and each item of a run (`status`).
+    /// A baseline: a field per item, gap and item of a run (`status`).
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub fields: Vec<String>,
-    /// Word diff marks: `html` (`<del>`) or `markdown`.
+    /// `base`: word diff marks, `html` (`<del>`) or `markdown`.
     #[serde(default)]
     pub diff_marks: DiffMarks,
-    /// No word diff above this many words (300).
+    /// `base`: no word diff above this many words (300).
     #[serde(default)]
     pub diff_limit: Option<usize>,
     /// Add `events` of these files (a baseline).
@@ -1072,6 +1072,23 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             InvalidInput,
             "--events adds a run's results to a baseline report: to see them beside what changed, \
              give --since REV instead of --base REV"
+        );
+    }
+    // What would change nothing is not taken, nor put on record as an option of the report.
+    if mode == Mode::Change && !args.fields.is_empty() {
+        bail!(
+            InvalidInput,
+            "--field adds columns to the lists of a baseline report; a change report gives each \
+             field that changed: leave it out, or give --since REV instead of --base REV"
+        );
+    }
+    if mode == Mode::Baseline
+        && (args.diff_limit.is_some() || args.diff_marks != DiffMarks::default())
+    {
+        bail!(
+            InvalidInput,
+            "--diff-limit and --diff-marks are for the word diffs of a change report: give \
+             --base REV, or leave them out"
         );
     }
     if args.sections.contains(&Section::Events) && args.events.is_empty() {

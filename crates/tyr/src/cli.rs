@@ -1008,14 +1008,15 @@ pub struct ReportCli {
     /// (change).
     #[arg(long, value_name = "SECTION", value_delimiter = ',')]
     pub section: Vec<String>,
-    /// A field shown for each item, and beside each gap and each item of a run (repeatable)
+    /// A baseline: a field shown for each item, and beside each gap and each item of a run (repeatable)
     /// [default: status in the list of all items, when the model has it].
     #[arg(long, value_name = "FIELD")]
     pub field: Vec<String>,
-    /// How word diffs are marked: html (<del>, <ins>) or markdown (~~old~~ **new**).
+    /// With --base: how word diffs are marked, html (<del>, <ins>) or markdown (~~old~~ **new**).
     #[arg(long, value_name = "MARKS", default_value = "html", value_parser = ["html", "markdown"])]
     pub diff_marks: String,
-    /// An item's text changed in more words than N is counted, not diffed [default: 300].
+    /// With --base: an item's text changed in more words than N is counted, not diffed
+    /// [default: 300].
     #[arg(long, value_name = "N")]
     pub diff_limit: Option<usize>,
     /// A baseline: add what the events in these files say, a section per event type as
