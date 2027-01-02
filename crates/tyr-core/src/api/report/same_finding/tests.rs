@@ -322,6 +322,31 @@ fn another_fault_of_the_same_words_is_new() {
             "See <tyr-note of=\"R-2\"/>.",
         ),
         (
+            "unknown-tag",
+            "<tyr-note>\nalpha\n</tyr-note>",
+            "<tyr-note>\nbeta\n</tyr-note>",
+        ),
+        (
+            "malformed-tag",
+            "<tyr-link\n  type=\"explains\"\n  traget=\"1\"/>",
+            "<tyr-link\n  type=\"explains\"\n  traget=\"2\"/>",
+        ),
+        (
+            "malformed-tag",
+            "See <tyr-ref>alpha</tyr-ref>.",
+            "See <tyr-ref>beta</tyr-ref>.",
+        ),
+        (
+            "unknown-attribute",
+            "See <tyr-ref traget=\"R-1\"/>.",
+            "See <tyr-ref traget=\"R-2\"/>.",
+        ),
+        (
+            "malformed-tag",
+            "<tyr-list><tyr-query q='false' show=\"a\"/></tyr-list>",
+            "<tyr-list><tyr-query q='true' show=\"a\"/></tyr-list>",
+        ),
+        (
             "misplaced-ref",
             "<tyr-query q='key == \"R-1\"'/>",
             "<tyr-query q='key == \"R-2\"'/>",
@@ -353,6 +378,18 @@ fn another_fault_of_the_same_words_is_new() {
         text.replace(" key=\"R-1\"", "").replace(" key=\"R-2\"", "")
     };
     apart("missing-id", &without(1), &without(2));
+    // One closing tag too many, behind the one item or the other, which read the same.
+    let twice = |n: usize| {
+        let close = |k| if k == n { "</tyr-item>\n" } else { "" };
+        [req(1), close(1).into(), req(2), close(2).into()].concat()
+    };
+    apart("stray-close", &twice(1), &twice(2));
+    // Without an id both times, with another link.
+    let tbd = |to: &str| {
+        let own = item(3, "note", "", "TBD", &[to]).replace(&format!("id=\"{}\" ", id(3)), "");
+        [req(1), req(2), own.replace(" key=\"R-3\"", "")].concat()
+    };
+    apart("missing-id", &tbd("explains 1"), &tbd("explains 2"));
     let conflict = |a: &str, b: &str| {
         let sides = |t: &str| format!("<<<<<<< HEAD\n{t}\n=======\nNo.\n>>>>>>> x\n\n");
         [sides(a), req(1), b.to_string()].concat()
@@ -377,6 +414,15 @@ fn another_fault_of_the_same_words_is_new() {
             all.iter().all(|f| f.contains("duplicate-unique-value")),
             "{all:?}"
         );
+    }
+
+    // A copy of an item in an earlier file has its fault now.
+    let size = |v: &str| item(1, "req", &format!(" size=\"{v}\""), "It is.", &[]);
+    let base = [model(), ("b.md", size("x"))];
+    let head = [("a.md", size("x")), ("b.md", size("1"))];
+    if let Some((mut all, _)) = compared(&base, &head) {
+        all.retain(|f| f.contains("invalid-field-value"));
+        assert_eq!(all.len(), 2, "{all:?}");
     }
 
     let gaps = |one: &str, two: &str| {
@@ -425,6 +471,11 @@ fn cycles_are_told_by_their_items() {
         ("r.md", with(2)),
     ];
     told_apart("link-cycle", &base, "r.md", &with(3));
+    // An item in an earlier file leads into it: it starts elsewhere, and is the same.
+    let into = item(4, "req", "", "Is.", &["refines 1"]);
+    if let Some(got) = compared(&base, &[("a.md", into)]) {
+        assert_eq!(got, (vec![], 1));
+    }
 }
 
 /// <tyr-item id="c4f81b6d-2e57-4a0c-b3d9-61a7e5f0c928" type="unittest">
@@ -473,6 +524,20 @@ fn findings_of_another_project_are_told_apart() {
     assert_eq!(all, [gap("+", 2), gap("-", 1)]);
     let (all, _) = compared(&base, &[("lib/l.md", there("<tyr-itm a=\"2\"/>\n"))]).unwrap();
     assert_eq!(all, ["+ items-not-read ", "- items-not-read "]);
+
+    // One id of this project's there, then another: as many.
+    let copy = |n: usize| [req(1), req(2), item(n, "note", "", "Theirs.", &[])].concat();
+    let base = [
+        base[0].clone(),
+        base[1].clone(),
+        ("lib/l.md", copy(11)),
+        ("r.md", [req(11), req(12), here(1), here(2)].concat()),
+    ];
+    let (all, _) = compared(&base, &[("lib/l.md", copy(12))]).unwrap();
+    assert_eq!(all, ["+ shared-ids ", "- shared-ids "]);
+    let more = copy(11) + &item(13, "note", "", "More.", &[]);
+    let (all, _) = compared(&base, &[("lib/l.md", more)]).unwrap();
+    assert!(all.is_empty(), "{all:?}");
 }
 
 /// <tyr-item id="5d92e7b0-c816-4a3f-97d4-0b6f3e2a8c15" type="unittest">

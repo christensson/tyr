@@ -827,7 +827,7 @@ pub(crate) fn told_within(w: &World, d: &Diagnostic, within: impl Fn(&str) -> bo
 }
 
 /// How a finding about an entry itself starts, not about one of its items.
-const OF_THE_ENTRY: &str = "known gaps: ";
+pub(crate) const OF_THE_ENTRY: &str = "known gaps: ";
 
 /// How a finding about an item that is not there starts: one that is there is named beside it.
 fn of_no_item(id: &str) -> String {

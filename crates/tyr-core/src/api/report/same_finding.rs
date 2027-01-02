@@ -37,6 +37,8 @@ struct Places<'a> {
     at: HashMap<(&'a str, usize, usize), At<'a>>,
     /// The items of each file, in the order they start.
     items: HashMap<&'a str, Vec<usize>>,
+    /// The documents by their path.
+    docs: HashMap<&'a str, usize>,
     /// The references and queries of each list.
     of_list: HashMap<usize, Vec<At<'a>>>,
 }
@@ -58,8 +60,10 @@ pub(super) struct Version<'a> {
     places: OnceCell<Places<'a>>,
     /// The items of the other projects by project, file, line and column.
     external: OnceCell<HashMap<Spot<'a>, usize>>,
-    /// Of the items that share an id, which of them each is, in the order of its project.
+    /// Of the items that share an id, which of those in its file each is.
     nth: OnceCell<HashMap<ItemRef, usize>>,
+    /// The lines of the list of known gaps.
+    gaps: OnceCell<Vec<&'a str>>,
 }
 
 /// The ids that several items of one project have, as `PROJECT:ID` (`:ID` of this project).
@@ -123,6 +127,7 @@ pub(super) fn versions<'a>(a: &'a Workspace, b: &'a Workspace) -> [Version<'a>; 
                 places: OnceCell::new(),
                 external: OnceCell::new(),
                 nth: OnceCell::new(),
+                gaps: OnceCell::new(),
             }
         };
     [version(a, &in_a, &in_b), version(b, &in_b, &in_a)]
@@ -151,6 +156,9 @@ impl<'a> Version<'a> {
             let mut out = Places {
                 at: HashMap::new(),
                 items: HashMap::new(),
+                docs: (p.docs.iter().enumerate())
+                    .map(|(n, d)| (d.key.as_str(), n))
+                    .collect(),
                 of_list: HashMap::new(),
             };
             for (i, it) in p.items.iter().enumerate() {
@@ -218,6 +226,11 @@ impl<'a> Version<'a> {
 
     /// The finding's item, by where it stands, else by its name; else its file.
     fn subject(&self, d: &Diagnostic) -> String {
+        // It is of all its items: which of them closes it depends on the order of the files.
+        if d.code == Code::LinkCycle {
+            return String::new();
+        }
+
         if let Some(i) = self.holder(d) {
             return self.identity(ItemRef::local(i));
         }
@@ -230,8 +243,8 @@ impl<'a> Version<'a> {
         }
     }
 
-    /// The item `r` as `PROJECT:ID`. One that shares its id is told by its name too and which of
-    /// them it is; one without an id by all that is written of it.
+    /// The item `r` as `PROJECT:ID`. One that shares its id is told by its name too, its file and
+    /// which of them there it is; one without an id by all that is written of it.
     fn identity(&self, r: ItemRef) -> String {
         let (Some(m), it) = (self.world.member(r.project), self.world.item(r)) else {
             return String::new();
@@ -243,12 +256,28 @@ impl<'a> Version<'a> {
         let of = format!("{pid}:{}", it.id);
         if it.id.is_empty() {
             let name = unique_name(m.project, m.graph, it);
-            return format!("{of} {} {} {name} {}", it.file, it.item_type, it.data);
+            let links = it.links.iter().map(|l| self.named(At::Link(l)));
+            let fields = it
+                .raw_fields
+                .iter()
+                .map(|f| format!("{}={}", f.name, f.value));
+            let written: Vec<String> = links.chain(fields).collect();
+            return format!(
+                "{of} {} {} {name} {} {}",
+                it.file,
+                it.item_type,
+                it.data,
+                written.join(" ")
+            );
         }
         match self.shared.contains(&of) {
             true => {
                 let nth = self.nth.get_or_init(|| self.nth()).get(&r);
-                format!("{of} {} {nth:?}", unique_name(m.project, m.graph, it))
+                format!(
+                    "{of} {} {} {nth:?}",
+                    unique_name(m.project, m.graph, it),
+                    it.file
+                )
             }
             false => of,
         }
@@ -265,7 +294,7 @@ impl<'a> Version<'a> {
             for (item, it) in items.filter(|(_, it)| !it.id.is_empty()) {
                 let of = format!("{pid}:{}", it.id);
                 if self.shared.contains(&of) {
-                    let n: &mut usize = with_id.entry(of).or_default();
+                    let n: &mut usize = with_id.entry((of, &it.file)).or_default();
                     out.insert(ItemRef { project, item }, *n);
                     *n += 1;
                 }
@@ -310,9 +339,7 @@ impl<'a> Version<'a> {
                 self.without_places(&m[..ends.min().unwrap_or(m.len())])
             }
             // As the text writes the link.
-            (Code::BrokenLink, _) => {
-                self.without_places(crate::check::without_the_advice(&d.message))
-            }
+            (Code::BrokenLink, _) => crate::check::without_the_advice(&d.message).to_string(),
             // The code and what it stands at say all: the message also names the item it leads to
             // and says what to do, which depends on more than this link.
             (
@@ -329,12 +356,18 @@ impl<'a> Version<'a> {
             (Code::StaleLinkText, Some(At::Link(l))) => format!("{:?}", l.text),
             (Code::StaleRef, Some(At::Ref(r))) => format!("{} {:?}", r.target, r.content),
             (Code::LinkCycle, _) => match d.message.split_once(" cycle: ") {
-                Some((_, names)) => {
-                    let ids: Vec<String> = names.split(" → ").map(|n| self.item(n)).collect();
-                    ids.join(" → ")
+                Some((links, names)) => {
+                    let mut ids: Vec<String> = names.split(" → ").map(|n| self.item(n)).collect();
+                    // It ends where it starts, which depends on the order of the files.
+                    ids.pop();
+                    let first = (0..ids.len()).min_by_key(|&n| &ids[n]).unwrap_or_default();
+                    ids.rotate_left(first);
+                    return format!("{links} {}", ids.join(" → "));
                 }
                 None => d.message.clone(),
             },
+            // How many items, and of how many: which ones.
+            (Code::SharedIds, _) => self.shared_with(d),
             // Who else has the value, wherever that one stands, and not the next free one.
             (Code::DuplicateUniqueValue, _) => {
                 let m = d.message.as_str();
@@ -366,11 +399,25 @@ impl<'a> Version<'a> {
 
     /// What `d` stands at, whatever its message says of it; nothing for its item as a whole.
     fn stands_at(&self, d: &Diagnostic, at: Option<At>) -> String {
-        if let Some(at) = at {
-            return self.named(at);
-        }
         let project = self.ws.project();
-        if d.code == Code::InvalidKnownGaps {
+        let near = || {
+            let near = project.near.get(&(d.file.clone(), d.line, d.col));
+            near.cloned().unwrap_or_default()
+        };
+        if let Some(at) = at {
+            let says_nothing = match at {
+                At::Ref(r) => r.target.is_empty(),
+                At::Query(q) => !q.valid,
+                _ => false,
+            };
+            return match says_nothing {
+                true => format!("{} {}", self.named(at), near()),
+                false => self.named(at),
+            };
+        }
+        let of_an_entry =
+            d.code == Code::StaleKnownGap && d.message.starts_with(crate::known_gaps::OF_THE_ENTRY);
+        if d.code == Code::InvalidKnownGaps || of_an_entry {
             return self.entry(d.line);
         }
         let whole = self.holder(d).is_some_and(|i| {
@@ -422,21 +469,16 @@ impl<'a> Version<'a> {
         let project: &'a crate::scan::Project = self.ws.project();
         let fields = match self.holder(d) {
             Some(i) => &project.items[i].raw_fields,
-            None => {
-                &project
-                    .docs
-                    .iter()
-                    .find(|doc| doc.key == d.file)?
-                    .raw_fields
-            }
+            None => &project.docs[*self.places().docs.get(d.file.as_str())?].raw_fields,
         };
         (fields.iter().find(|f| f.name == name)).map(|f| f.value.as_str())
     }
 
     /// The entry of the list of known gaps that line `line` is of, without its reason.
     fn entry(&self, line: usize) -> String {
-        let text = (self.ws.project().model.known_gaps.text.as_deref()).unwrap_or_default();
-        let lines: Vec<&str> = text.lines().collect();
+        let text: &'a str =
+            (self.ws.project().model.known_gaps.text.as_deref()).unwrap_or_default();
+        let lines = self.gaps.get_or_init(|| text.lines().collect());
         let starts = |l: &&str| {
             let first = l.trim_start().strip_prefix("- ").map(str::trim_start);
             first.is_some_and(|f| {
@@ -457,26 +499,49 @@ impl<'a> Version<'a> {
 
     /// What stands at the places of another project that could not be read.
     fn not_read(&self, d: &Diagnostic) -> String {
-        let of = (self.world.ids.iter().zip(&self.world.members)).find(|(id, _)| {
+        let k = (self.world.ids.iter()).position(|id| {
             id.is_some_and(|id| d.message.contains(&format!("`tyr --project {id} check`")))
         });
-        let Some((_, Some(m))) = of else {
+        let Some((project, m)) = k.and_then(|k| Some((k, self.world.member(k)?))) else {
             return String::new();
         };
         let (places, p) = (crate::not_read::places(m.project), m.project);
         let mut out: Vec<String> = (p.near.iter())
             .filter(|((file, line, _), _)| places.contains(&(file.as_str(), *line)))
             .map(|((file, ..), text)| format!("{file} {text}"))
-            .chain((p.items.iter()).filter_map(|it| {
+            .chain((p.items.iter().enumerate()).filter_map(|(item, it)| {
                 let at = (it.file.as_str(), it.line);
-                places
-                    .contains(&at)
-                    .then(|| format!("{} {}", it.file, it.id))
+                (places.contains(&at)).then(|| self.identity(ItemRef { project, item }))
             }))
             .chain(places.iter().map(|(file, _)| file.to_string()))
             .collect();
         out.sort_unstable();
         out.join(", ")
+    }
+
+    /// The two projects of a `shared-ids` and the ids that both have.
+    fn shared_with(&self, d: &Diagnostic) -> String {
+        let named = |end: &str| {
+            (self.world.ids.iter().enumerate()).find_map(|(k, id)| {
+                // This project may have none.
+                let id = (*id).or((k == 0).then_some("this project"))?;
+                (d.message.contains(&format!(" of {id}{end}")))
+                    .then_some((id, self.world.member(k)?))
+            })
+        };
+        let have = named(" has the id of ").or_else(|| named(" have ids of "));
+        let (Some((this, a)), Some((other, b))) = (have, named(": was one copied from the other"))
+        else {
+            return d.message.clone();
+        };
+        let both = a
+            .graph
+            .by_id
+            .keys()
+            .filter(|id| b.graph.by_id.contains_key(*id));
+        let mut ids: Vec<&str> = both.map(|id| id.as_str()).collect();
+        ids.sort_unstable();
+        format!("{this} {other} {}", ids.join(" "))
     }
 
     /// `message` with its places taken out ([`without_places`]): only behind a file of a project, since a
