@@ -610,7 +610,7 @@ fn new_downstream_in_a_source_file() {
 /// A new item in a document to be named starts in the folder its type's paths name, says
 /// what is wrong with a file while it is typed (outside the project, not one its type may
 /// be in, naming where that may be and which types may), and asks for the title of a
-/// document it makes, sent in the same `create`; it can be started where every type has
+/// document it makes, also that of New downstream, sent in the same `create`; it can be started where every type has
 /// `paths` too, and is offered on every page without a document; not of one that is there, nor of a source
 /// file. Its draft goes on wherever it was asked for, one kept before it had a document's title too.
 /// <tyr-link type="verifies" target="48b73bb8-2068-4f84-b378-bfb086bc5b08"></tyr-link>
@@ -676,6 +676,14 @@ fn a_first_document_is_asked_for() {
     assert_eq!(n.args(), json!({"file": "reqs/system/a.md"}));
     assert_eq!(words(&n), ["in a.md, a new file"]);
     assert!(!new("src/a.rs", true).makes_document());
+    // New downstream asks for the file too.
+    let down = Ask::Down {
+        id: "id-R-1".into(),
+        name: "R-1".into(),
+        link: "refines".into(),
+        read: "h".into(),
+    };
+    assert!(New::open(n.file.clone(), down).makes_document());
     let unread = new("reqs/system/a.md", false);
     assert!(unread.reading() && !unread.makes_document());
     let there = New::open(file(outline(&[(1, "Needs", 1, &[])])), Ask::File);

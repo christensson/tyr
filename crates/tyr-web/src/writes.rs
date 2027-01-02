@@ -85,7 +85,7 @@ const CALLS: &[(&str, &str, Says)] = &[
         "set",
         There(
             "edit.rs",
-            r#""text": text.get_untracked(), "expected": expected}"#,
+            "base.with_untracked(|base| save_args(&item2, f.as_deref(), &written, base))",
         ),
     ),
     (

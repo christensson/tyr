@@ -73,6 +73,16 @@ pub fn rows(choices: &Value, typed: &str) -> Vec<Choice> {
     rows
 }
 
+/// What the list is narrowed to after the server's answer `v` to `query`, asked again: `None`
+/// where that is what it `was`, or the list is narrowed by another query since.
+pub fn found_again(was: &Only, query: String, v: &Value) -> Option<Only> {
+    if was.query != query {
+        return None;
+    }
+    let now = only_of(query, Some(was.words.clone()), v);
+    (now != *was).then_some(now)
+}
+
 /// The links that the narrowed list shows are found again with every change of the project.
 pub(super) fn follow() {
     let s = store();
@@ -87,11 +97,7 @@ pub(super) fn follow() {
         asks.read(0, "narrow", Some(json!({"query": q})), move |r| match r {
             Ok(v) => {
                 let was = st.only.get_untracked();
-                let Some(was) = was.filter(|o| o.query == q) else {
-                    return;
-                };
-                let now = only_of(q, Some(was.words.clone()), &v);
-                if now != was {
+                if let Some(now) = was.and_then(|was| found_again(&was, q, &v)) {
                     st.only.set(Some(now));
                 }
             }

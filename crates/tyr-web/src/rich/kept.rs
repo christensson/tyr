@@ -347,6 +347,9 @@ mod tests {
         }
         // A line of `=` under an item, which would be text of it.
         assert_eq!(unsafe_at("One.\n\nTwo.\n\n- a\n  ===\n"), Some(5));
+        // By itself it would keep: what is above it makes its words another thing.
+        assert_eq!(unsafe_at("| a |\n|---|\n| b |\n- a\n\n  b"), Some(6));
+        assert_eq!(unsafe_at("- a\n\n  b"), None);
         // Markers out of line stay so.
         assert_eq!(unsafe_at("  - a\n- b\n"), None);
         let mut texts = 0;

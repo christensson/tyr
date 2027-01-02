@@ -297,8 +297,8 @@ fn editors_open_where_the_item_is() {
 /// <tyr-item id="7ea6cbc3-6c21-41db-85f9-6eb4c5a4441b" type="unittest">
 /// When the item changes while its text is edited, the editor takes theirs if nothing
 /// was typed, only moves the hash if theirs left the text as it was, merges a change of
-/// other lines (their title with my body), and asks on the same lines or for a restored
-/// draft; Keep mine counts the lines of theirs it drops.
+/// other lines (their title with my body), and asks on the same lines, of a field too, or for
+/// a restored draft; Keep mine counts the lines of theirs it drops.
 /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -321,6 +321,7 @@ fn a_change_meanwhile_is_merged_when_it_can_be() {
     assert_eq!(m.text, "### Their title\n\nBody, mine.\n");
     assert_eq!(m.theirs_lines, 1);
     assert_eq!(on_change(mine, orig, Some(orig), body, false), Follow::Ask);
+    assert_eq!(on_change("mine", "a", Some("a"), "b", true), Follow::Ask);
     // A restored draft: where it started is not known.
     assert_eq!(on_change(mine, orig, None, title, false), Follow::Ask);
     assert_eq!(on_change(mine, orig, None, orig, false), Follow::Ask);
@@ -329,6 +330,51 @@ fn a_change_meanwhile_is_merged_when_it_can_be() {
     assert_eq!(on_change(mine, orig, None, mine, false), Follow::Take);
     assert_eq!(dropped(Some(orig), mine, body), 1);
     assert_eq!(dropped(None, mine, title), 2);
+}
+
+/// <tyr-item id="0b37839a-a3e6-4a36-bb66-377010207a48" type="unittest">
+/// A save sends what was typed with the hash of the text it was typed over or merged with, the
+/// same for an item's text and a field's value: the server refuses it where somebody else has
+/// changed the item since.
+/// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_save_names_the_hash_it_was_typed_over() {
+    assert_eq!(
+        save_args("id-1", None, "Mine.\n", "h1"),
+        json!({"item": "id-1", "text": "Mine.\n", "expected": "h1"})
+    );
+    assert_eq!(
+        save_args("id-1", Some("note"), "a=b", "h1"),
+        json!({"item": "id-1", "fields": ["note=a=b"], "expected": "h1"})
+    );
+    // The editor's own: the hash that a merge, too, moves on, and no other.
+    let edit = include_str!("../edit.rs");
+    let save = &edit[edit.find("let do_save = move || {").unwrap()..];
+    let save = &save[..save.find("write_text(").unwrap()];
+    assert!(save.ends_with(concat!(
+        "        let args = fd.with_value(|f| {\n",
+        "            base.with_untracked(|base| save_args(&item2, f.as_deref(), &written, base))\n",
+        "        });\n        "
+    )));
+    let merge = &edit[edit.find("merged.set(Some(m.theirs_lines));").unwrap()..];
+    assert!(merge[..merge.find("Follow::Rebase").unwrap()].contains("base.set(r.hash.clone());"));
+}
+
+/// <tyr-item id="4a2a888c-1047-487c-bbc4-41575a267488" type="unittest">
+/// Nothing is offered to be written in a project served read-only, the opened one or another,
+/// nor before the server has said which it serves.
+/// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_project_served_read_only_is_not_written() {
+    for (home, readonly) in [(true, true), (true, false), (false, true), (false, false)] {
+        let p = json!({"id": "_", "name": "P", "home": home, "readonly": readonly,
+            "revision": 1, "vcs": false, "review": false, "events": false});
+        let p: ServedProject = serde_json::from_value(p).unwrap();
+        assert_eq!(may_write(Some(&p)), !readonly, "home: {home}");
+    }
+    assert!(!may_write(None));
 }
 
 /// <tyr-item id="adc395e0-0cc3-4588-8093-35f5f9961f64" type="unittest">

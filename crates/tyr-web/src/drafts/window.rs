@@ -569,4 +569,29 @@ mod tests {
         assert_eq!(parts(file), (file, None));
         assert_eq!(parts(&format!("{file}~{n}")).0, file);
     }
+
+    /// <tyr-item id="6ad2bd5a-57da-4d3e-a473-7d547f314d27" type="unittest">
+    /// What was typed while a save was under way is kept when it is answered: only the draft
+    /// that was saved goes.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_is_typed_during_a_save_is_kept() {
+        use crate::drafts::{HERE, Of, full_key, here, mine, saved};
+        HERE.with(|h| h.replace(window(&Kept::new(), &Kept::new())));
+        let of = Of::Text("8b8e724f".into());
+        let typed = |text: &str| {
+            here(|w| w.keep(&full_key("p", &of), d(text), 1.0));
+            d(text)
+        };
+        // Begun during the save, and gone on with.
+        for sent in [None, Some("One")] {
+            let sent = sent.map(typed);
+            let more = typed("One two");
+            saved("p", &of, sent.as_ref());
+            assert_eq!(mine("p", &of), Some(more.clone()));
+            saved("p", &of, Some(&more));
+            assert_eq!(mine("p", &of), None);
+        }
+    }
 }

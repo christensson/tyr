@@ -16,11 +16,17 @@ use crate::leave::Leave;
 use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, TypeOf, Wait, save, saved, store};
 use tyr_core::api::left::{Reported, left};
 use tyr_core::api::still_decided::StillDecided;
+use tyr_core::api::wire::ServedProject;
 use tyr_core::shell::Word;
 
 /// Whether the current project can be written.
 pub fn writable() -> bool {
-    store().served().is_some_and(|p| !p.readonly)
+    may_write(store().served().as_ref())
+}
+
+/// [`writable`] of the project `served`; `None`: the server has not said yet.
+fn may_write(served: Option<&ServedProject>) -> bool {
+    served.is_some_and(|p| !p.readonly)
 }
 
 /// Why the current project cannot be written, said where a write control would be and by
@@ -2373,6 +2379,16 @@ pub(crate) fn dropped(started: Option<&str>, mine: &str, theirs: &str) -> usize 
     tyr_core::diff::merge(from, from, theirs).map_or(0, |m| m.theirs_lines)
 }
 
+/// What a save asks of `set`: `text` as the item's text, or as the value of `field`, where the
+/// item still has the hash `base`, of the text it was typed over or merged with. The server
+/// compares nothing where that is empty.
+fn save_args(item: &str, field: Option<&str>, text: &str, base: &str) -> Value {
+    match field {
+        Some(f) => json!({"item": item, "fields": [format!("{f}={text}")], "expected": base}),
+        None => json!({"item": item, "text": text, "expected": base}),
+    }
+}
+
 /// What the editor edits in an item's detail: its text, or a field's value.
 fn edited(d: &crate::state::Detail, field: Option<&str>) -> String {
     match field {
@@ -2516,7 +2532,7 @@ pub fn text_editor(
         _ => None,
     };
     let item2 = item_id.clone();
-    let do_save = move |expected: String| {
+    let do_save = move || {
         let (p, of) = pid.get_value();
         let (sent, written) = (drafts::mine(&p, &of), text.get_untracked());
         // References, lists and tables added in the editor are tags only: their text is
@@ -2526,14 +2542,9 @@ pub fn text_editor(
             && needs_fix(&orig.get_untracked(), &text.get_untracked());
         busy.set(true);
         saved_err.set(None);
-        let args = match fd.get_value() {
-            Some(f) => {
-                json!({"item": item2.clone(), "fields": [format!("{f}={}", text.get_untracked())], "expected": expected})
-            }
-            None => {
-                json!({"item": item2.clone(), "text": text.get_untracked(), "expected": expected})
-            }
-        };
+        let args = fd.with_value(|f| {
+            base.with_untracked(|base| save_args(&item2, f.as_deref(), &written, base))
+        });
         write_text("set", args, "Saved", fix_refs, move |r| {
             // More was typed meanwhile: it goes on, from the text just written.
             let more = text.try_with_untracked(|t| *t != written) == Some(true);
@@ -2662,7 +2673,7 @@ pub fn text_editor(
                     kept(&md);
                     text.set(md);
                 }),
-                Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
+                Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f()); }),
                 // References are written into an item's text, not into a field.
                 refs_in.get_value(),
                 crate::wysiwyg::Headings::One,
@@ -2671,7 +2682,7 @@ pub fn text_editor(
             {part(move || saved_err.get().map(|(_, e)| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions">
                 <button class="primary" data-save disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
-                    on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
+                    on:click=move |_| do_save.with_value(|f| f())
                     title=save_tip>{part(move || busy.get().then(crate::icons::spinner))}"Save"</button>
                 <button on:click=move |_| out()>"Cancel"</button>
                 {leave.note("Ctrl+Enter saves. Refused if the item changed meanwhile.")}

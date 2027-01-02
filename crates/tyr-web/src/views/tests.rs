@@ -327,7 +327,7 @@ fn a_group_is_asked_about_before_it_is_marked() {
 /// <tyr-item id="2e2ec409-143f-48d7-ad44-bd3ec855ee6b" type="unittest">
 /// Show only… offers the types, folders and documents that what is typed matches, each with
 /// its links, under their headings, then what is typed as a query; the list then holds the
-/// links the server finds, in its words.
+/// links the server finds, in its words, and after a change those it finds then.
 /// <tyr-link type="verifies" target="40b61202-92bd-4e24-a37c-7c5177bd5f03"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -365,6 +365,19 @@ fn a_list_is_narrowed_to_a_choice_or_a_query() {
         only_of(query.into(), Some("in a/".into()), &answer).words,
         "in a/"
     );
+    // Asked again after a change: fewer links, or as many others, take the place of those.
+    use review::narrow::found_again;
+    let again = |links: &[usize]| {
+        let links: Vec<&Value> = links.iter().map(|&i| &v["links"][i]).collect();
+        let v = json!({"links": links, "words": "other words"});
+        found_again(&only, query.into(), &v)
+    };
+    assert_eq!(again(&[0, 1, 2, 3, 4, 5]), None);
+    let fewer = again(&[0, 1, 2]).unwrap();
+    assert_eq!(fewer.links, only.links[..3]);
+    assert_eq!(fewer.words, only.words);
+    assert_eq!(again(&[0, 1, 2, 3, 4, 4]).unwrap().links.len(), 6);
+    assert_eq!(found_again(&only, "key == 'x'".into(), &json!({})), None);
     // A refused query takes no other typing away, nor the keyboard from another form; the
     // box is not part of what is drawn again with the list.
     use review::narrow::{Again, drawn_again};
