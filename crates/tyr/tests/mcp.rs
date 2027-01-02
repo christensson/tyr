@@ -1673,13 +1673,15 @@ fn results_kept_to_a_readable_size() {
     );
     let r = c.call("tyr_list", json!({"count": true}));
     assert_eq!(r["structuredContent"]["count"], 120);
-    // A write is reported whatever its size.
-    // The answer names the file twice for each item.
+    // A write is reported whatever its size. The answer names the file twice for each item.
     let file = format!("{}.md", "n".repeat(120));
     let new: Vec<Value> = (0..120)
         .map(|n| json!({"title": format!("New {n}"), "text": "It shall."}))
         .collect();
-    let r = c.call("tyr_create", json!({"type": "req", "file": file, "items": new}));
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": file, "items": new}),
+    );
     assert_eq!(r["isError"], false, "{r}");
     assert!(r["structuredContent"].to_string().len() > 40_000);
 }

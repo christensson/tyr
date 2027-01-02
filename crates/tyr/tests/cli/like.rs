@@ -367,8 +367,9 @@ fn with_text(text: &str) -> tempfile::TempDir {
 /// which keeps its tags, status and place. The links of its tests, reviewed before, are suspect,
 /// and the answer counts them and names their review; `coverage` misses the new item's test. A
 /// heading that starts the piece is the title. The place of the new item is told as it is
-/// after the original above it got shorter.
+/// after the original above it got shorter; `under` alone names a heading of the original's file.
 /// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+/// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_piece_split_off_leaves_the_tests_to_review() {

@@ -450,7 +450,7 @@ Each diagnostic of `tyr check` shall name the item it is in: by key, else by sho
 
 ### Link cycles
 
-`tyr check` shall warn (`link-cycle`) about cycles among the links of one type whose rules name the types they link (`A refines B`, `B refines A`, or a link from an item to itself), once for each link that closes one, on that link, naming one path it closes by key (`A → B → A`), an item whose key another one shares by its short id (SW-CHECK-18); cycles that share links may give one warning together, but while there is a cycle there shall be one; the write that closes it (`link`, `create`) shall answer it in its findings. A link type whose rules name no types (any to any, such as `relates`) shall not be checked for cycles.
+`tyr check` shall warn (`link-cycle`) about cycles among the links of one type whose rules name the types they link (`A refines B`, `B refines A`, or a link from an item to itself), once for each link that closes one, on that link, naming one path it closes by key (`A → B → A`), an item whose key another one shares by its short id (SW-CHECK-18); cycles that share links may give one warning together, but while there is a cycle there shall be one; the write that brings such a warning (`link`, `create`) shall answer it in its findings. A link type whose rules name no types (any to any, such as `relates`) shall not be checked for cycles.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-20</tyr-field>
