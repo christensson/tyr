@@ -479,7 +479,10 @@ pub fn write_boxed(
         });
         s.waited();
         let mut v = match &r {
-            Ok(v) => v.clone(),
+            Ok(v) => {
+                SAID.take();
+                v.clone()
+            }
             Err(e) => {
                 if let Some((file, there)) = said_of_file(&saw, e) {
                     SAID.set(Some((p, file, there)));

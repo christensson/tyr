@@ -688,6 +688,27 @@ fn a_first_document_is_asked_for() {
     assert!(unread.reading() && !unread.makes_document());
     let there = New::open(file(outline(&[(1, "Needs", 1, &[])])), Ask::File);
     assert!(!there.reading() && !there.makes_document());
+    // Gone meanwhile, it is not made anew, however often it is read; typed again, it is new.
+    let none = |file: &str| Places {
+        file: file.into(),
+        fresh: true,
+        ..Default::default()
+    };
+    let path = there.file.file.clone();
+    let mut gone = there.follow(none(&path), None).follow(none(&path), None);
+    assert!(!gone.reading() && !gone.makes_document());
+    let why = format!("{path} is gone: choose another");
+    assert_eq!(gone.file.refused, Some(why));
+    assert!(
+        there
+            .follow(there.file.clone(), None)
+            .file
+            .refused
+            .is_none()
+    );
+    gone.type_file("x.md");
+    gone.type_file(&path);
+    assert!(gone.follow(none(&path), None).file.fresh);
     assert!(n.same(&there));
     let a = json!({"type": "need", "file": "reqs/a.md", "doc_title": "Our needs", "title": "Dry"});
     assert_eq!(

@@ -342,8 +342,14 @@ impl New {
     /// is gone.
     /// While the document itself is missing nothing changes: its headings are what tells
     /// the place when it is back (**Create** is refused meanwhile).
-    pub fn follow(&self, now: Places, there: Option<&str>) -> New {
+    pub fn follow(&self, mut now: Places, there: Option<&str>) -> New {
         let same_file = now.file == self.file.file;
+        // One that was there is no new file once it is gone, until its path is typed again.
+        let was_there = self.file.outline.is_some() || self.file.refused.is_some();
+        if self.asks_file() && same_file && was_there && now.fresh {
+            now.fresh = false;
+            now.refused = Some(format!("{} is gone: choose another", now.file));
+        }
         let placed = matches!(self.ask, Ask::Under(_) | Ask::After { .. });
         if placed && same_file && self.file.outline.is_some() && now.outline.is_none() {
             return self.clone();

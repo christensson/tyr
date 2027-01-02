@@ -815,11 +815,12 @@ pub fn form(name: Signal<String>) -> AnyView {
         busy.set(true);
         let sent = many.then(crate::change::sending);
         let mine = FORM.get();
-        // Next to an item, that one is looked for. A path typed is a new file's, until the server
-        // says that it is there: nothing in the form does.
-        let to = a["to"]
-            .as_str()
-            .map(|f| (f.to_string(), !is_new() || crate::edit::is_there(f, false)));
+        // Next to an item, that one is looked for. A path typed is a new file's, unless the form
+        // says that it is there.
+        let to = a["to"].as_str().map(|f| {
+            let listed = files.with_untracked(|x| x.iter().any(|x| x == f));
+            (f.to_string(), !is_new() || crate::edit::is_there(f, listed))
+        });
         let then = move |r: Result<Value, crate::api::ApiError>| {
             busy.try_set(false);
             if let Some(turn) = sent {
@@ -915,7 +916,10 @@ pub fn form(name: Signal<String>) -> AnyView {
                 } else if stands.get() {
                     format!("{} {} there already", name.get(), if many { "are" } else { "is" })
                 } else if let Some(f) = making.get() {
-                    let there = files.with(|x| x.iter().any(|x| x == f.trim()));
+                    // Refused, the server said whether it is.
+                    said.track();
+                    let listed = files.with(|x| x.iter().any(|x| x == f.trim()));
+                    let there = crate::edit::is_there(f.trim(), listed);
                     match () {
                         () if there => format!("This file is there: {} to its end", if many { "they go" } else { "it goes" }),
                         () if place_there.get() => String::new(),
