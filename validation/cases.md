@@ -109,6 +109,27 @@ Malfunction it reveals: An item no exception names, or without a value, left out
 ```
 
 ```xml tyr
+<tyr-item id="c7c332b7-d7f3-47d5-a529-dc24e3931541" type="case">
+```
+
+### An exception by the order of an enum's values
+
+Fault: the exception asks for `status <= "draft"`; `R-2` is approved, the last value of the list though its letters come before `draft`, and has no test; `R-4` has a value that the list lacks, which also comes before `draft` by its letters; the status of `R-5` was never said.
+
+Near miss: `R-1` is a draft and needs no test; `R-3` is in review and has one.
+
+Expected: `check` reports `missing-incoming-link` on `R-2`, `R-4` and `R-5`, and `invalid-field-value` on `R-4`; `coverage` counts 1 of 4 and, apart, `R-1` under the exception, and its query for the uncovered items also finds `R-4`; `--strict` is not met.
+
+Malfunction it reveals: Values compared by their letters, so that an approved requirement without a test is excused, or a value without a place taken for the lowest.
+
+```xml tyr
+<tyr-field name="case">coverage-except-order</tyr-field>
+<tyr-link type="verifies" target="2ac49fac-dd7d-4a93-b50f-d23d81b6cc5b"/>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="ee7e8c56-61f5-4149-bbc0-2c618e5427f6" type="case">
 ```
 
@@ -1743,6 +1764,27 @@ Malfunction it reveals: A scope that hides a failure, or excuses an item the rul
 <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
 <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5b3e920c-7316-44c6-a062-377be466eb31" type="case">
+```
+
+### A rule of a run by the order of an enum's values
+
+Fault: in a run on the bench nothing came for `T-2`, which runs on the computer. By their letters `computer` comes after `bench`, so that the rule `needs > "bench"` would excuse `T-2`.
+
+Near miss: `T-1` needs the vehicle, the last value: the first rule, for runs up to the bench, puts it out of scope. The second rule excuses what runs on the computer, for runs in the vehicle only, and holds for no source here.
+
+Expected: `R-1` is `out of scope`, `R-2` is `none` and `R-3`, whose test needs the bench, passes; the first rule holds for the source and puts one item out of scope, the second for none; `events --strict` is not ok.
+
+Malfunction it reveals: Values compared by their letters, in a rule's `items` or `sources`, so that a test that should have run is excused.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope-order</tyr-field>
+<tyr-link type="verifies" target="2ac49fac-dd7d-4a93-b50f-d23d81b6cc5b"/>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
 </tyr-item>
 ```
 

@@ -10,6 +10,7 @@ use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
 
 use super::{
     DOC_KEYS, DOC_VARIABLES, FUNCTIONS, Query, VARIABLES, ValueExpr, check_lists, multiple_fields,
+    order::{Fields, Unanswered, unanswered},
     unknown_variable,
 };
 use crate::diagnostic::suggestion;
@@ -151,7 +152,11 @@ impl Refusal {
 /// Why no item can have `value` in field `name`, defined as one of `defs`, and the value meant when the
 /// text is how views show one; `None` when one can, or there is no definition. Where one of
 /// them is no enum, any value will do: [`never`] looks at the kinds.
-fn wrong_value(name: &str, value: &str, defs: &[&FieldDef]) -> Option<(String, Option<String>)> {
+pub(super) fn wrong_value(
+    name: &str,
+    value: &str,
+    defs: &[&FieldDef],
+) -> Option<(String, Option<String>)> {
     let mut values: Vec<&str> = Vec::new();
     let mut meant: Option<(&str, Option<&str>)> = None;
     let fold = |t: &str| t.replace(['_', '-'], " ").to_lowercase();
@@ -216,7 +221,7 @@ fn can_be(kind: &FieldKind, multiple: bool, value: &Written) -> bool {
 }
 
 /// That `name`, which holds values of `kind`, is never `value`, and how to write what is meant.
-fn is_never(name: &str, kind: &FieldKind, multiple: bool, value: &Written) -> String {
+pub(super) fn is_never(name: &str, kind: &FieldKind, multiple: bool, value: &Written) -> String {
     let what = match kind {
         FieldKind::Int { .. } => "a whole number",
         FieldKind::Float { .. } => "a number",
@@ -450,7 +455,7 @@ impl Reads {
 
 /// The variables of the macros around an expression, each with the fields its values are
 /// of, when it goes over fields of several values.
-type Bound<'a> = Vec<(&'a str, Vec<Place>)>;
+pub(super) type Bound<'a> = Vec<(&'a str, Vec<Place>)>;
 
 impl Query {
     /// What it reads.
@@ -583,6 +588,11 @@ impl Query {
                 out.insert(format!("value {value}"));
             }
         }
+        out.extend(self.unanswered(&types, &docs).into_iter().map(|u| match u {
+            Unanswered::Value { value, .. } => format!("order of \"{value}\""),
+            // By its words, which name the lists.
+            Unanswered::Never(m) => format!("order: {m}"),
+        }));
         out
     }
 
@@ -755,6 +765,13 @@ impl Query {
         if let Some((message, _)) = of_fields.or_else(of_variables) {
             return Some(Never::Value(message));
         }
+        let mut unlike = self.unanswered(types, docs).into_iter();
+        if let Some(m) = unlike.find_map(|u| match u {
+            Unanswered::Never(m) => Some(m),
+            Unanswered::Value { .. } => None,
+        }) {
+            return Some(Never::Value(m));
+        }
         let asked = reads.links.iter().chain(&reads.followed);
         let asked: Vec<&String> = asked.filter(|l| !l.trim().is_empty()).collect();
         if asked.is_empty() {
@@ -870,11 +887,47 @@ impl Query {
                 });
             }
         }
-        None
+        // Nor can what no list has come before or after a value, also where items still have it.
+        (self.unanswered(types, docs).into_iter()).find_map(|u| match u {
+            Unanswered::Value {
+                value,
+                meant,
+                message,
+            } => Some(Mistake::Value {
+                value,
+                meant,
+                message,
+            }),
+            Unanswered::Never(_) => None,
+        })
+    }
+
+    /// The comparisons by order that no type has an answer to.
+    fn unanswered(&self, types: &[&ItemType], docs: &[&ItemType]) -> Vec<Unanswered> {
+        // Each type with each project's documents; one without fields where there are none.
+        fn of<'a>(ts: &[&'a ItemType]) -> Vec<&'a [FieldDef]> {
+            match ts {
+                [] => vec![&[]],
+                ts => ts.iter().map(|t| t.fields.as_slice()).collect(),
+            }
+        }
+        let docs = of(docs);
+        let all: Vec<Fields> = (of(types).into_iter())
+            .flat_map(|own| docs.iter().map(move |&doc| Fields { own, doc }))
+            .collect();
+        unanswered(self.program.expression(), &all)
     }
 }
 
 impl ValueExpr {
+    /// Why none of `types` can answer a comparison by order in it, in words.
+    pub(crate) fn without_answer(&self, types: &[Fields]) -> Option<String> {
+        let first = (unanswered(self.program.expression(), types).into_iter()).next()?;
+        Some(match first {
+            Unanswered::Value { message, .. } | Unanswered::Never(message) => message,
+        })
+    }
+
     /// What is wrong with an expression over a source of one of `sources`, whose fields it reads
     /// by name: a field of several values treated as one, a value that none of them can have,
     /// or a source type that is none of them.
@@ -910,6 +963,15 @@ impl ValueExpr {
             if wrong.is_some() {
                 return wrong;
             }
+        }
+        let fields: Vec<Fields> = (sources.iter())
+            .map(|s| Fields {
+                own: &s.fields,
+                doc: &[],
+            })
+            .collect();
+        if let Some(m) = self.without_answer(&fields) {
+            return Some(m);
         }
         let known: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
         let t = (reads.types.iter()).find(|t| !known.contains(&t.as_str()))?;
@@ -1071,7 +1133,7 @@ fn places(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
 }
 
 /// The field `e` reads, if it is one.
-fn place(e: &IdedExpr, bound: &Bound) -> Option<Place> {
+pub(super) fn place(e: &IdedExpr, bound: &Bound) -> Option<Place> {
     let of = |operand: &IdedExpr, name: &str| match &operand.expr {
         Expr::Ident(o) if bound.iter().any(|(b, _)| b == o) => None,
         Expr::Ident(o) if o == "fields" => Some(Place::Item(name.to_string())),
@@ -1114,19 +1176,23 @@ pub(super) fn text(e: &IdedExpr) -> Option<&str> {
     }
 }
 
-/// The values `e` is, or lists; not the empty text.
-fn values(e: &IdedExpr) -> Vec<Written> {
-    let one = |e: &IdedExpr| match &e.expr {
+/// The value written as `e`.
+pub(super) fn written(e: &IdedExpr) -> Option<Written> {
+    match &e.expr {
         Expr::Literal(LiteralValue::Boolean(b)) => Some(Written::Bool(*b.inner())),
         Expr::Call(c) if c.func_name == operators::NEGATE => {
             let n = number(c.args.first()?)?;
             Some(Written::Number(format!("-{n}")))
         }
-        _ => (number(e).map(Written::Number)).or_else(|| {
-            let t = text(e).filter(|t| !t.trim().is_empty())?;
-            Some(Written::Text(t.to_string()))
-        }),
-    };
+        _ => (number(e).map(Written::Number))
+            .or_else(|| text(e).map(|t| Written::Text(t.to_string()))),
+    }
+}
+
+/// The values `e` is, or lists; not the empty text.
+fn values(e: &IdedExpr) -> Vec<Written> {
+    let given = |v: &Written| !matches!(v, Written::Text(t) if t.trim().is_empty());
+    let one = |e: &IdedExpr| written(e).filter(given);
     match &e.expr {
         Expr::List(l) => l.elements.iter().filter_map(one).collect(),
         _ => one(e).into_iter().collect(),

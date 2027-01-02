@@ -878,6 +878,7 @@ and removed (`changed: tyr-model.yaml, 1 line added, 4 removed (…)`). `--tui` 
 | `doc` | the item's document: `doc.key` (its path), `doc.name`, `doc.dir`, `doc.title` and its fields (`doc.owner`) |
 | a multiple field | list of its values, `[]` when not set |
 | `x in l`, `size(l)`, `l.exists(m, …)`, `l.all(m, …)`, `filter`, `map` | list tests, for multiple fields and `links`: `size(links.filter(l, l.type == "verifies")) > 1` counts the links of one type |
+| `<`, `<=`, `>`, `>=` | numbers by value, text by its letters, an enum's values by the model's list, as `--sort`: `asil >= "B"` finds B, C and D of `[QM, A, B, C, D]` |
 | `reaches(item[, link])` | a path of outgoing links leads to item |
 | `reached_by(item[, link])` | item has a path of outgoing links to this one |
 | `related(item)` | a direct link to or from item |
@@ -890,6 +891,7 @@ The fields and types below are examples; `tyr model` lists yours.
 ```sh
 tyr list -q 'type == "sw_req" && asil in ["C", "D"]'
 tyr list -q 'has(fields.priority) && priority >= 3'
+tyr list -q 'asil >= "B"'                                    # B or higher, in the order of the model
 tyr list -q 'data.contains("brake")'
 tyr list -q 'type == "sw_req" && !linked_from("verifies")'   # unverified requirements
 tyr list -q 'reaches("SYS-BRK-1", "refines")'                # everything refining SYS-BRK-1
@@ -904,6 +906,14 @@ tyr list -q 'market.exists(m, m.startsWith("e"))'           # any value starting
 A multiple field is a list, so `market == "uk"` would match nothing: tyr refuses it, and
 `!=`, `<`, `market in [...]` and string functions called on the list, and names the form to
 use (`"uk" in market`).
+
+An enum's values are compared by their places in the list of the item's own type, never by
+their letters, also in the rules of the model, for `doc.doc_status` and in
+`market.exists(m, m > "eu")`. So the list's order carries meaning: put the values from low to
+high, or from first to last, and a value added later between the two it belongs between. An item
+without a value, or with one that the list lacks, matches neither `asil < "B"` nor
+`!(asil < "B")`. A value that no type's list has is refused, also one the model dropped though
+items still have it (`==` finds those), and so are two fields whose lists differ.
 
 A query that can never match is refused too, since its empty answer (or, with a negation,
 every item) would look like a result: a misspelt field, a value its enum does not have, an

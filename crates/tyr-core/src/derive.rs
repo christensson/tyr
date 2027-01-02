@@ -16,7 +16,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::model::{FieldDef, FieldKind, ItemType};
-use crate::query::{ValueExpr, has_decimal_literal, pad_text, template_text};
+use crate::query::{Fields, ValueExpr, has_decimal_literal, pad_text, template_text};
 use crate::scan::{Document, Item, Project};
 
 /// Built-in values an item's derived field reads beside its fields.
@@ -140,6 +140,8 @@ struct Names<'a> {
     own_floats: Vec<&'a str>,
     /// The document's names, for an item.
     doc: Option<(Vec<&'a str>, Vec<&'a str>)>,
+    /// The definitions of the fields among them: what an enum's values are ordered by.
+    fields: Fields<'a>,
 }
 
 impl Names<'_> {
@@ -216,12 +218,17 @@ fn hole(t: &str, names: &Names, decimals_field: bool) -> Result<Hole, String> {
             }
         }
     }
+    if let Some(e) = first.without_answer(&[names.fields]) {
+        return Err(format!("{{{t}}}: {e}"));
+    }
     let decimals = decimals_field || has_decimal_literal(t) || names.reads_float(t, &first.vars);
     if !decimals {
-        return Ok(Hole::Cel(first));
+        return Ok(Hole::Cel(first.over(names.fields, &[])));
     }
     Ok(Hole::Cel(
-        ValueExpr::compile(t, true).map_err(|e| format!("{{{t}}} is not valid: {e}"))?,
+        ValueExpr::compile(t, true)
+            .map_err(|e| format!("{{{t}}} is not valid: {e}"))?
+            .over(names.fields, &[]),
     ))
 }
 
@@ -536,7 +543,10 @@ pub(crate) fn build(items: &mut [ItemType], documents: &mut ItemType) -> Vec<Str
         .filter(|f| matches!(f.kind, FieldKind::Float { .. }))
         .map(|f| f.name.clone())
         .collect();
-    let mut one = |t: &mut ItemType, doc: Option<(&[String], &[String])>, what: &str| {
+    let mut one = |t: &mut ItemType,
+                   doc: Option<(&[String], &[String])>,
+                   doc_fields: &[FieldDef],
+                   what: &str| {
         let own: Vec<String> = (t.fields.iter().map(|f| f.name.clone()))
             .chain(
                 if doc.is_some() {
@@ -561,6 +571,10 @@ pub(crate) fn build(items: &mut [ItemType], documents: &mut ItemType) -> Vec<Str
                     f.iter().map(String::as_str).collect(),
                 )
             }),
+            fields: Fields {
+                own: &t.fields,
+                doc: doc_fields,
+            },
         };
         let mut ok = true;
         let mut built: Vec<(usize, Derive)> = Vec::new();
@@ -585,10 +599,10 @@ pub(crate) fn build(items: &mut [ItemType], documents: &mut ItemType) -> Vec<Str
             }
         }
     };
-    one(documents, None, "documents");
+    one(documents, None, &[], "documents");
     for t in items.iter_mut() {
         let what = format!("items '{}'", t.name);
-        one(t, Some((&doc_names, &doc_floats)), &what);
+        one(t, Some((&doc_names, &doc_floats)), &documents.fields, &what);
     }
     errors
 }

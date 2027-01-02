@@ -1,0 +1,18 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: status, type: {type: enum, values: [draft, review, approved]}}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: 'status <= "draft"'
+          reason: A draft needs no test yet.

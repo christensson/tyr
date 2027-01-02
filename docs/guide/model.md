@@ -422,6 +422,9 @@ link from a test:
   later. In an exception a field of several values that is not set has no value, where
   `tyr list --query` reads an empty list: `!("test" in kinds)` excepts no requirement
   without `kinds`.
+- `status <= "draft"` excepts what is not further than a draft: an enum's values are compared in
+  the order of `values:`, and an item whose value is not in the list is not excepted. Moving a
+  value in the list, or adding one before the value named, changes what such a rule excepts.
 - A field or enum value that does not exist is an error when the model is read (for an
   external project's items, in `tyr check`). So is, in `tyr check`, a link type that no project
   here has, a value of a kind the field never holds or a yes or no used as a list

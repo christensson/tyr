@@ -9,6 +9,7 @@
 //! Where the model names the runs a result is expected in (`expect_each`, ADR 0055), each of
 //! them is asked by itself: a run no file came from as a source with the named fields alone.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
@@ -18,7 +19,7 @@ use crate::diagnostic::{Code, Severity};
 use crate::graph::{ItemRef, World};
 use crate::model::shared::Kind;
 use crate::model::{EventSourceType, EventType, ItemType, Model, split_qualified};
-use crate::query::{Never, Query, ValueExpr, no_answer, refused_unknown, refused_value};
+use crate::query::{Fields, Never, Query, ValueExpr, no_answer, refused_unknown, refused_value};
 use crate::users::Listed;
 
 /// The rules of one event type in one run.
@@ -544,9 +545,18 @@ fn holding(
     sources: &[&SourceRow],
     read: usize,
 ) -> std::result::Result<Vec<bool>, String> {
-    let Ok(expr) = ValueExpr::compile(x, false) else {
+    if ValueExpr::compile(x, false).is_err() {
         return Ok(vec![false; sources.len()]);
-    };
+    }
+    fn fields(s: &EventSourceType) -> Fields<'_> {
+        Fields {
+            own: &s.fields,
+            doc: &[],
+        }
+    }
+    let others: Vec<Fields> = model.event_sources.iter().map(fields).collect();
+    // By source type: an enum's values are compared in the order its field has there.
+    let mut exprs: HashMap<&str, ValueExpr> = HashMap::new();
     (sources.iter().enumerate())
         .map(|(n, row)| {
             let def = model.event_source(&row.source_type);
@@ -562,6 +572,13 @@ fn holding(
                     }
                     None => Value::Null,
                 })
+            };
+            let expr = match exprs.entry(&row.source_type) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => {
+                    let of = def.map(fields).unwrap_or_default();
+                    e.insert(ValueExpr::compile(x, false)?.over(of, &others))
+                }
             };
             match expr.eval(&get) {
                 Err(e) if refused_value(&e) => Err(e),

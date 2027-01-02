@@ -31,7 +31,10 @@ mod unset;
 use steps::Steps;
 pub(crate) use steps::refused_value;
 mod names;
+mod order;
 pub use names::{Dropped, Never, Refusal, field_refusal, field_refusal_over};
+pub(crate) use order::Fields;
+use order::Ordered;
 mod selection;
 pub use names::{Place, Reads};
 pub(crate) use selection::refused_unknown;
@@ -103,6 +106,8 @@ pub struct Query {
     /// How it is run where it asks whether a value is given ([`given`]).
     asks: Option<given::Asks>,
     source: String,
+    /// It compares by order, which each type's fields say ([`order`]).
+    by_order: bool,
 }
 
 /// Variables every item has.
@@ -435,6 +440,7 @@ impl Query {
         let program = env.compile(source).map_err(|e| not_a_query(source, e))?;
         let asks = given::asks(program.expression());
         Ok(Query {
+            by_order: order::compares(program.expression()),
             env,
             program,
             asks,
@@ -442,12 +448,29 @@ impl Query {
         })
     }
 
-    /// What it evaluates to in `ctx`, which has its variables, and the maps it asks.
-    fn execute(&self, ctx: &Context) -> std::result::Result<Value, ExecutionError> {
-        match &self.asks {
-            Some(a) => ctx.resolve(&a.program),
-            None => self.program.execute(ctx),
+    /// What it evaluates to in `ctx`, which has its variables, and the maps and lists it asks;
+    /// `ordered`: as it runs over the type of what is asked.
+    fn execute(
+        &self,
+        ctx: &Context,
+        ordered: Option<&Ordered>,
+    ) -> std::result::Result<Value, ExecutionError> {
+        match (ordered, &self.asks) {
+            (Some(o), _) => ctx.resolve(&o.program),
+            (None, Some(a)) => ctx.resolve(&a.program),
+            (None, None) => self.program.execute(ctx),
         }
+    }
+
+    /// How it runs over what has `fields`, where it compares an enum field of them by order.
+    fn ordered(&self, fields: Fields, others: &[Fields]) -> Option<Ordered> {
+        let e = match &self.asks {
+            Some(a) => &a.program,
+            None => self.program.expression(),
+        };
+        (self.by_order)
+            .then(|| Ordered::of(e, fields, others))
+            .flatten()
     }
 
     /// Whether the query reads the variable `name` (such as `text`).
@@ -657,6 +680,14 @@ impl Query {
             true => self.reads_of(),
             false => Reads::default(),
         };
+        // By type, each made for its first item.
+        let mut ordered: HashMap<&str, Option<Ordered>> = HashMap::new();
+        let types: Vec<Fields> = (project.model.items.iter().filter(|_| self.by_order))
+            .map(|t| Fields {
+                own: &t.fields,
+                doc: &project.model.documents.fields,
+            })
+            .collect();
         for &i in candidates {
             crate::stop::here();
             #[cfg(test)]
@@ -789,7 +820,24 @@ impl Query {
                 )?;
             }
 
-            let mut answer = self.execute(&ctx);
+            let ordered = match self.by_order {
+                false => None,
+                true => (ordered.entry(&it.item_type))
+                    .or_insert_with(|| {
+                        let def = project.model.item_type(&it.item_type);
+                        let fields = Fields {
+                            own: def.map_or(&[], |d| &d.fields),
+                            doc: &project.model.documents.fields,
+                        };
+                        self.ordered(fields, &types)
+                    })
+                    .as_ref(),
+            };
+            if let Some(o) = ordered {
+                o.add(&mut ctx);
+            }
+
+            let mut answer = self.execute(&ctx, ordered);
             if let Some(missing) = &mut missing {
                 let mut nulls: BTreeSet<Place> = BTreeSet::new();
                 // A value at a time, as the query comes to need it.
@@ -825,7 +873,7 @@ impl Query {
                         _ => break,
                     };
                     nulls.insert(place);
-                    answer = self.execute(&ctx);
+                    answer = self.execute(&ctx, ordered);
                 }
                 match answer {
                     Ok(Value::Bool(true)) if !nulls.is_empty() => {
@@ -928,6 +976,13 @@ impl Query {
         let mut first_error: Option<String> = None;
         let mut errors = 0;
         let steps = Steps::of_query(candidates.len());
+        let ordered = self.ordered(
+            Fields {
+                own: &def.fields,
+                doc: &[],
+            },
+            &[],
+        );
         for &i in candidates {
             crate::stop::here();
             let doc = &project.docs[i];
@@ -951,7 +1006,10 @@ impl Query {
             if let Some(asks) = &self.asks {
                 asks.add(&mut ctx, &doc.fields, None, &mut HashMap::new());
             }
-            match self.execute(&ctx) {
+            if let Some(o) = &ordered {
+                o.add(&mut ctx);
+            }
+            match self.execute(&ctx, ordered.as_ref()) {
                 Ok(Value::Bool(true)) => out.push(i),
                 Ok(Value::Bool(false)) => {}
                 Ok(other) => {
@@ -1636,6 +1694,8 @@ pub struct ValueExpr {
     /// It computes in decimals: integers are given to it as decimals and its integer
     /// literals were written as decimals.
     pub decimals: bool,
+    /// How it runs where it compares an enum field by order ([`ValueExpr::over`]).
+    ordered: Option<Box<Ordered>>,
 }
 
 impl std::fmt::Debug for ValueExpr {
@@ -1701,7 +1761,15 @@ impl ValueExpr {
             vars,
             pad,
             decimals,
+            ordered: None,
         })
+    }
+
+    /// The same over what has `fields`, whose enums it compares by the order of their values;
+    /// `others` are those of the other types its values may be of.
+    pub(crate) fn over(mut self, fields: Fields, others: &[Fields]) -> ValueExpr {
+        self.ordered = Ordered::of(self.program.expression(), fields, others).map(Box::new);
+        self
     }
 
     /// Run it with the variables `get` gives (`doc` as an object). `Ok(None)`: a variable it
@@ -1752,7 +1820,14 @@ impl ValueExpr {
             )
             .map_err(|e| format!("{e:?}"))?;
         }
-        match self.program.execute(&ctx) {
+        let value = match &self.ordered {
+            Some(o) => {
+                o.add(&mut ctx);
+                ctx.resolve(&o.program)
+            }
+            None => self.program.execute(&ctx),
+        };
+        match value {
             Ok(v) => cel_to_json(&v),
             Err(ExecutionError::Interrupted) => {
                 Err(format!("{} {}", steps::TOO_MANY_OF_A_VALUE, steps.why()))

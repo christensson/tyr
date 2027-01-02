@@ -1,0 +1,360 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-4",
+        "line": 13,
+        "message": "field 'status': 'agreed' is not one of the allowed values: draft, review, approved",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-4",
+        "line": 13,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-5",
+        "line": 17,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 4,
+    "files_scanned": 2,
+    "items": 6,
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "missing-incoming-link",
+    "invalid-field-value"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 1,
+            "items": "status <= \"draft\"",
+            "reason": "A draft needs no test yet."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 25.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "total": 4,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Approved, the last value though its letters come first, without a test: a gap.",
+            "type": "req"
+          },
+          {
+            "end_line": 15,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "R-4",
+            "line": 13,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "Its value is not in the list and comes before or after none: a gap.",
+            "type": "req"
+          },
+          {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "R-5",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "title": "Its status was never said: a gap.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(type in [\"req\"] && fields[\"status\"] in [\"draft\",\"review\",\"approved\"]) || !(\"status\" in fields) || !(status <= \"draft\"))"
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 6,
+    "items_by_type": {
+      "req": 5,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "fields": {
+            "status": "draft"
+          },
+          "file": "r.md",
+          "hash": "22151a88b910fc5d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A draft, the first value: needs no test.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "approved"
+          },
+          "file": "r.md",
+          "hash": "5003bf68dfabaa39",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Approved, the last value though its letters come first, without a test: a gap.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "review"
+          },
+          "file": "r.md",
+          "hash": "f05f12daf7c0979c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "In review, with a test.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "c9cad9e6f8449ee1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Its value is not in the list and comes before or after none: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "aa494cdd9fb6868c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "title": "Its status was never said: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "6fcd971995a1f1cb",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 21,
+          "title": "A test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "66cc44f1243a4c031653e74667d54e9c16f40c5be03b43b2d00901a9276b8dbf"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 4,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "invalid-field-value",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 13,
+            "message": "field 'status': 'agreed' is not one of the allowed values: draft, review, approved",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 13,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 17,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict"
+    ],
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 3,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Approved, the last value though its letters come first, without a test: a gap."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "R-4",
+              "title": "Its value is not in the list and comes before or after none: a gap."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "R-5",
+              "title": "Its status was never said: a gap."
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "name": "R-1",
+                  "title": "A draft, the first value: needs no test."
+                }
+              ]
+            },
+            "items": "status <= \"draft\"",
+            "reason": "A draft needs no test yet."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "In review, with a test."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 4
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 4,
+        "ok": false,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "excepted": 1,
+        "gaps": 3,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

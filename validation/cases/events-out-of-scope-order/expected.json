@@ -1,0 +1,558 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 6,
+    "links": 3,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "15cd527a2db8d3e04d15e3e0d2270820c28ab9c38089b66207673cd2955ebc68",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "needs > \"bench\"",
+            "items_out": 1,
+            "reason": "The test needs the vehicle.",
+            "sources": "stage <= \"bench\""
+          },
+          {
+            "applies_to": [],
+            "items": "needs <= \"computer\"",
+            "items_out": 0,
+            "reason": "Not run again in the vehicle.",
+            "sources": "stage >= \"vehicle\""
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "stage": "bench"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 26,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "key": "T-3",
+              "line": 23,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "title": "The third test, on the bench.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "A requirement whose one test runs on the computer, and was not run.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "A requirement whose one test needs the vehicle.",
+                  "type": "req"
+                },
+                "status": "out_of_scope",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "out_of_scope": 0,
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "A requirement whose one test needs the bench, and passed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 1
+        }
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 6,
+    "items_by_type": {
+      "req": 3,
+      "test": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "15cd527a2db8d3e04d15e3e0d2270820c28ab9c38089b66207673cd2955ebc68"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "15cd527a2db8d3e04d15e3e0d2270820c28ab9c38089b66207673cd2955ebc68",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "needs > \"bench\"",
+              "items_out": 1,
+              "reason": "The test needs the vehicle.",
+              "sources": "stage <= \"bench\""
+            },
+            {
+              "applies_to": [],
+              "items": "needs <= \"computer\"",
+              "items_out": 0,
+              "reason": "Not run again in the vehicle.",
+              "sources": "stage >= \"vehicle\""
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "stage": "bench"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 26,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "key": "T-3",
+                "line": 23,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "title": "The third test, on the bench.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "none": 1,
+                "out_of_scope": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "A requirement whose one test runs on the computer, and was not run.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "A requirement whose one test needs the vehicle.",
+                    "type": "req"
+                  },
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "out_of_scope": 0,
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "A requirement whose one test needs the bench, and passed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 1
+          }
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "c62e57c0856d2189",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A requirement whose one test needs the vehicle.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f57bc9b63f529900",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "A requirement whose one test runs on the computer, and was not run.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "a11882996611522c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "A requirement whose one test needs the bench, and passed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "38e6c3a68eb7b6e6",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 13,
+          "title": "The first test, in the vehicle.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "439886cd746c17dd",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 18,
+          "title": "The second test, on the computer.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "1532208084a22dc6",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 23,
+          "title": "The third test, on the bench.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "15cd527a2db8d3e04d15e3e0d2270820c28ab9c38089b66207673cd2955ebc68"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d970e533db9c5343e9e2401dd15a757389a2679cf1d4d0caf7e0f69fe2486b0a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict",
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "none": 1,
+                "out_of_scope": 1,
+                "pass": 1
+              }
+            },
+            "type": "result",
+            "without_result": 1
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

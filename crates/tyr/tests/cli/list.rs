@@ -907,6 +907,36 @@ fn safety_examples() -> common::Example {
     d
 }
 
+/// <tyr-item id="58478529-6798-4105-b369-249e9298e936" type="integrationtest">
+/// `list` compares an enum field by the model's order, as `--sort` does, so that every value from
+/// one on is found, and refuses, with exit status 2, a value that the list lacks.
+/// <tyr-link type="verifies" target="2ac49fac-dd7d-4a93-b50f-d23d81b6cc5b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn enum_values_are_compared_in_the_models_order() {
+    let d = example();
+    let set = tyr(d.path(), &["set", "SW-BRK-1", "asil=QM"]);
+    assert_eq!(set.code, 0, "{}", set.stderr);
+    let levels = |q: &str| -> Vec<String> {
+        let r = tyr(
+            d.path(),
+            &["list", "-q", q, "--sort", "asil", "--select", "asil"],
+        );
+        assert_eq!(r.code, 0, "{q}: {}", r.stderr);
+        let mut all: Vec<String> = r.stdout.lines().map(str::to_string).collect();
+        all.dedup();
+        all
+    };
+    assert_eq!(levels("has(fields.asil)"), ["QM", "B", "D"]);
+    assert_eq!(levels("asil >= \"A\""), ["B", "D"]);
+    assert_eq!(levels("asil < \"C\""), ["QM", "B"]);
+    assert_eq!(levels("!(asil > \"QM\")"), ["QM"]);
+    let r = tyr(d.path(), &["list", "-q", "asil >= \"E\""]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let why = "'E' is no value of asil (QM, A, B, C, D)";
+    assert!(r.stderr.contains(why), "{}", r.stderr);
+}
+
 /// <tyr-item id="edf0fdf6-8037-43c6-a8e0-69439993ddb0" type="integrationtest">
 /// `list` refuses, with exit status 2, a query or a `--field` for what the project cannot
 /// have: a label (naming the value, and the list form), an unknown value, a misspelt field

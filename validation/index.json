@@ -230,6 +230,16 @@
       ]
     },
     {
+      "case": "coverage-except-order",
+      "hash": "c3033996cb964450",
+      "id": "c7c332b7-d7f3-47d5-a529-dc24e3931541",
+      "title": "An exception by the order of an enum's values",
+      "verifies": [
+        "SW-LIST-20",
+        "SW-MODEL-25"
+      ]
+    },
+    {
       "case": "coverage-except-outgoing",
       "hash": "b0fb7819b1ababe7",
       "id": "9071610c-0710-4dcd-82c8-d1fa4c9001fd",
@@ -1148,6 +1158,16 @@
       "title": "A result of a requirement out of scope",
       "verifies": [
         "SW-EVT-28"
+      ]
+    },
+    {
+      "case": "events-out-of-scope-order",
+      "hash": "3c2d0de952ad4bb3",
+      "id": "5b3e920c-7316-44c6-a062-377be466eb31",
+      "title": "A rule of a run by the order of an enum's values",
+      "verifies": [
+        "SW-LIST-20",
+        "SW-EVT-9"
       ]
     },
     {
@@ -4366,6 +4386,7 @@
       "cases": [
         "event-out-of-scope",
         "events-out-of-scope",
+        "events-out-of-scope-order",
         "events-out-of-scope-strict",
         "events-out-of-scope-tests",
         "events-out-of-scope-union",
@@ -4938,6 +4959,7 @@
       "cases": [
         "coverage-except",
         "coverage-except-mixed",
+        "coverage-except-order",
         "coverage-except-outgoing",
         "events-except-off",
         "except-link-type",
@@ -5427,6 +5449,20 @@
     },
     {
       "cases": [
+        "coverage-except-order",
+        "events-out-of-scope-order"
+      ],
+      "hash": "0a9aefb2b2096a6a",
+      "id": "2ac49fac-dd7d-4a93-b50f-d23d81b6cc5b",
+      "key": "SW-LIST-20",
+      "title": "Values compared in the model's order",
+      "uses": [
+        "U3",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "dangling-ref",
         "ref-to-obsolete",
         "stale-ref"
@@ -5856,7 +5892,8 @@
         "SW-PROJ-11",
         "SW-PROJ-12",
         "SW-PROJ-14",
-        "SW-PROJ-15"
+        "SW-PROJ-15",
+        "SW-LIST-20"
       ],
       "use": "U3"
     },
@@ -5960,6 +5997,7 @@
         "SW-PROJ-15",
         "SW-LIST-15",
         "SW-LIST-19",
+        "SW-LIST-20",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

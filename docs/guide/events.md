@@ -683,7 +683,7 @@ events:
   (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
   them has none.
 - A mistake in `items` never excuses anything unseen:
-  - A name that is no field, a value compared (`==`, `!=`, `in`) with an enum field that does
+  - A name that is no field, a value compared (`==`, `!=`, `in`, `<`, `>=`) with an enum field that does
     not have it, or an unknown item type (`type != "tets"`) is refused when the model is read.
   - Where the event type judges another project's items, `tyr check` and `tyr events` report
     it instead, once that project is loaded (`invalid-query`, an error; a warning while a
@@ -705,6 +705,10 @@ events:
   does not take (`type != "runn"`) are errors of `tyr check` and `tyr events` (`invalid-query`),
   and the rule excuses nothing. A misspelt value of a free text field, such as a lane, is not
   found.
+- In both, `<`, `<=`, `>` and `>=` compare an enum's values by their order in the model's list:
+  with `stage: [computer, bench, vehicle]`, `items: 'needs > "bench"'` and
+  `sources: 'stage <= "bench"'` excuse what needs the vehicle from the runs before it. A value that
+  the list lacks is before or after none, so the rule doesn't hold for it.
 - `reason` is required, one line.
 
 **An item is out of scope in a run** when at least one source of a type the event type

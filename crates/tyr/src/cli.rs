@@ -1923,6 +1923,7 @@ Examples:
   tyr list -q 'type == \"sw_req\" && asil in [\"C\", \"D\"]'
   tyr list -q 'status == \"draft\"' reqs/sw
   tyr list -q 'has(fields.priority) && priority >= 3'
+  tyr list -q 'asil >= \"B\"'                      B or higher, in the model's order
   tyr list -q 'data.contains(\"brake\")'
   tyr list -q 'reaches(\"REQ-SYS-1\", \"refines\")'
   tyr list -s 'brake pedal'                    title, key, text or fields hold both words

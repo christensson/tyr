@@ -401,7 +401,12 @@ pub fn uncovered_query(model: &Model, o: &Obligation, failing: &[usize]) -> Opti
         if reads.names.contains("doc") {
             continue;
         }
-        let mut parts: Vec<String> = Vec::new();
+        // An item whose value has no place in its field's list is not excused, and a comparison
+        // with it fails here too.
+        let Some(places) = query.has_places(model) else {
+            continue;
+        };
+        let mut parts: Vec<String> = places.iter().map(|p| format!("!({p})")).collect();
         for f in reads.fields().collect::<BTreeSet<_>>() {
             let name = serde_json::Value::from(f.as_str());
             parts.push(format!("!({name} in fields)"));

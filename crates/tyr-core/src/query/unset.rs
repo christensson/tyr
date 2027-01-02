@@ -121,7 +121,7 @@ impl Query {
 }
 
 /// `p` as a query names it.
-fn name(p: &Place) -> String {
+pub(super) fn name(p: &Place) -> String {
     match p {
         Place::Item(n) => n.clone(),
         Place::Doc(n) => format!("doc.{n}"),
@@ -134,6 +134,11 @@ fn asked_for(p: &Place) -> String {
         Place::Item(n) => format!("fields.{n}"),
         Place::Doc(n) => format!("doc.{n}"),
     }
+}
+
+/// That `p` has a value, as a query asks it.
+pub(super) fn given(p: &Place) -> String {
+    format!("has({})", asked_for(p))
 }
 
 /// The comparisons of a field with a string by `!=` in `e`, those in a macro left out.
