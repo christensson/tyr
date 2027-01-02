@@ -56,7 +56,9 @@ pub fn needs(file: &str) -> Needs {
     }
     // The program and its tests: the browser app is not built from them.
     // The browser tests, and what they share with the others, need the app built in.
-    let browser = below(&["crates/tyr/tests/browser/", "crates/tyr/tests/common/"]);
+    // So do the forms' commands, which the browser app's tests read too.
+    let browser = below(&["crates/tyr/tests/browser/", "crates/tyr/tests/common/"])
+        || file == "crates/tyr/tests/cli/form_commands.json";
     if below(&["crates/tyr/src/", "crates/tyr/tests/"]) && !browser {
         return Needs {
             lint: true,
