@@ -275,7 +275,6 @@ impl App {
             w.answers.append(&mut w.later);
             next = self.next_prompt(&w);
         }
-        let writes = matches!(next, Ok(None));
         let e = match next {
             Ok(Some(p)) => {
                 self.ask(&mut w, p);
@@ -345,8 +344,12 @@ impl App {
             }
             // Gone, or its row is an entry of its own now, which `space d` takes out.
             WizardKind::RemoveList if self.list_to_remove(&w).is_none() => false,
-            // A file typed that the item may not be in.
-            WizardKind::Move => !writes && self.ask_again(&mut w, &e),
+            WizardKind::Move => {
+                let asked = self.ask_again(&mut w, &e);
+                // A place chosen is one of the document chosen before it, never of another.
+                w.later.clear();
+                asked
+            }
             _ => self.ask_again(&mut w, &e),
         };
         if asked {

@@ -339,7 +339,8 @@ pub(super) fn title_hint() -> String {
 /// or last under the same heading, whatever its line; of equal ones, the same in their order.
 pub(super) fn same_place(a: &Spot, b: &Spot) -> bool {
     let side = |s: &Spot| s.chapter.as_ref().map(std::mem::discriminant);
-    if side(a) != side(b) {
+    // An item that went to another document is listed there, maybe under an equal heading.
+    if a.file != b.file || side(a) != side(b) {
         return false;
     }
     let heading = |s: &Spot, line: usize| {
@@ -1229,8 +1230,12 @@ impl App {
             let place = w.place.as_ref().map_or("there", |p| &p.text);
             return Ok(format!("{name} is already {place}; nothing written"));
         }
-        let at = spot.args(&self.ws)?;
         let file = in_root(&self.ws, &spot.file);
+        // Chosen in a document that was there: it is not made anew.
+        if spot.outline.is_some() && !file.exists() {
+            return Err(Stop(format!("{} is gone: nothing moved", spot.file)).into());
+        }
+        let at = spot.args(&self.ws)?;
         let r = tyr_core::api::moving::run(
             &mut self.ws,
             &tyr_core::api::moving::MoveArgs {

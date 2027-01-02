@@ -1036,3 +1036,144 @@ fn a_new_test_goes_above_the_right_one_of_equal_functions() {
         }
     }
 }
+
+/// Open the places of `file` for a move of the item in focus.
+fn move_into(app: &mut App, file: &str) {
+    act(app, 'm');
+    press(app, KeyCode::End);
+    press(app, KeyCode::Enter);
+    answer(app, file);
+    assert!(question(app).0.ends_with(file), "{}", question(app).0);
+}
+
+/// <tyr-item id="2caf32ee-a7e1-48f0-a5fc-14315a6c3680" type="unittest">
+/// A move refused at the write, the lock held by another, stays in its question with the
+/// reason, what was typed and the place chosen; Esc leaves with nothing written, and Enter
+/// once the lock is free moves that item under the heading chosen, one of two equal ones, on
+/// whatever line it stands by then.
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// <tyr-link type="verifies" target="cfc525ad-4883-449c-91a3-991c91e3f31b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_move_refused_at_the_write_is_asked_again() {
+    let (d, mut app) = chapters();
+    let file = d.path().join("reqs").join("pedal.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    app.lock_wait = std::time::Duration::from_millis(50);
+    let refused = |app: &mut App| {
+        app.focus_key_for_test("SW-PED-1");
+        act(app, 'm');
+        typed(app, "tests");
+        press(app, KeyCode::Down);
+        let chosen = picker(app).selected;
+        let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+        press(app, KeyCode::Enter);
+        drop(held);
+        let (title, _, error) = question(app);
+        assert_eq!(title, "Move SW-PED-1 to: reqs/pedal.md");
+        assert!(error.is_some_and(|e| e.contains("write lock")));
+        assert_eq!(picker(app).input, "tests");
+        assert_eq!(
+            (picker(app).selected, picker(app).unchosen),
+            (chosen, false)
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    };
+    refused(&mut app);
+    assert!(screen(&app, 160, 40).contains("write lock"));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+
+    refused(&mut app);
+    let theirs = before.replace("# Pedal\n", "# Pedal\n\nTheir words.\n\nAnd more.\n");
+    write_later(&file, &theirs);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.starts_with("moved SW-PED-1 under Tests"),
+        "{}",
+        app.status
+    );
+    assert_eq!(focused_key(&app), "SW-PED-1");
+    let now = std::fs::read_to_string(&file).unwrap();
+    let (one, two) = (now.find("SW-PED-1").unwrap(), now.find("SW-PED-2").unwrap());
+    let tests = now.rfind("### Tests").unwrap();
+    assert!(two < tests && tests < one, "{now}");
+    assert!(now.contains("Their words."));
+}
+
+/// <tyr-item id="15598ef2-4922-4dc2-834c-c656194685f6" type="unittest">
+/// A move whose files changed before Enter writes to no place that was not chosen: with the
+/// item gone to another document under an equal heading, nothing is chosen there; where the
+/// document chosen may not hold it any more, another one is asked for, and then its place; a
+/// document that is gone closes the question and is not made anew.
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_move_never_goes_where_nobody_chose() {
+    // To another document, whose heading reads the same, while the question stays open.
+    let (d, mut app) = chapters();
+    let path = |f: &str| d.path().join("reqs").join(f);
+    let read = |f: &str| std::fs::read_to_string(path(f)).unwrap();
+    app.lock_wait = std::time::Duration::from_millis(50);
+    act(&mut app, 'm');
+    typed(&mut app, "prose");
+    let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+    press(&mut app, KeyCode::Enter);
+    drop(held);
+    assert!(picker(&app).current().is_some());
+    let whole = read("pedal.md");
+    let from = whole.find("<tyr-item").unwrap();
+    let to = whole.find("</tyr-item>").unwrap() + "</tyr-item>\n".len();
+    let other = format!(
+        "# Pedal\n\n{}\n## Prose chapter\n\nOnly words.\n",
+        &whole[from..to]
+    );
+    write_later(&path("other.md"), &other);
+    write_later(
+        &path("pedal.md"),
+        &format!("{}{}", &whole[..from], &whole[to..]),
+    );
+    assert!(app.files_changed());
+    assert_eq!(question(&app).0, "Move SW-PED-1 to: reqs/other.md");
+    assert!(picker(&app).current().is_none());
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    assert_eq!(read("other.md"), other);
+
+    // The model lets no such item into the document chosen any more.
+    let (d, mut app) = chapters();
+    let path = |f: &str| d.path().join("reqs").join(f);
+    let read = |f: &str| std::fs::read_to_string(path(f)).unwrap();
+    let (system, pedal) = (read("system.md"), read("pedal.md"));
+    move_into(&mut app, "reqs/system.md");
+    typed(&mut app, "after SYS-1");
+    let model = d.path().join("tyr-model.yaml");
+    let open = std::fs::read_to_string(&model).unwrap();
+    write_later(&model, &open.replace("['reqs/*.md']", "['reqs/p*.md']"));
+    press(&mut app, KeyCode::Enter);
+    let (title, _, error) = question(&app);
+    assert_eq!(title, "Move SW-PED-1: which document");
+    assert!(error.is_some());
+    // Allowed again meanwhile: the place chosen there first is still not taken.
+    write_later(&model, &open);
+    answer(&mut app, "plain");
+    assert_eq!(question(&app).0, "Move SW-PED-1 to: reqs/plain.md");
+    assert!(picker(&app).unchosen);
+    assert_eq!((read("system.md"), read("pedal.md")), (system, pedal));
+    press(&mut app, KeyCode::Esc);
+
+    // A document that is gone, its one place the end.
+    move_into(&mut app, "reqs/plain.md");
+    press(&mut app, KeyCode::Down);
+    assert!(picker(&app).current().is_some());
+    std::fs::remove_file(path("plain.md")).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Browse));
+    assert!(
+        app.status.contains("reqs/plain.md is gone: nothing moved"),
+        "{}",
+        app.status
+    );
+    assert!(!path("plain.md").exists());
+}
