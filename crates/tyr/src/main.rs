@@ -300,7 +300,7 @@ fn tyr_main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
     CompleteEnv::with_factory(Cli::command).complete();
 
-    let given = shell::arguments();
+    let given: Vec<_> = std::env::args_os().collect();
     let args: Vec<String> = (given.iter())
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
@@ -467,7 +467,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             // Read-only from here (`readonly: true`): a write names this command in the
             // external's own directory.
-            let args: Vec<String> = (shell::arguments().iter().skip(1))
+            let args: Vec<String> = (std::env::args_os().skip(1))
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             home = s.home_project(&command_elsewhere(&args));
@@ -1811,6 +1811,7 @@ fn tui_mouse(no_mouse: bool) -> bool {
 /// `--project ID` and `-C DIR`, each word quoted for a shell where it needs it.
 fn command_elsewhere(args: &[String]) -> Word {
     let mut out: Vec<Word> = Vec::new();
+    let args = with_queries(args.iter().cloned());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -1834,11 +1835,25 @@ fn shell_word(w: &str) -> Word {
     shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%"))
 }
 
+/// `args`, each query as a command shown holds it ([`shell::query`]).
+fn with_queries(args: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in args {
+        let after = matches!(out.last().map(String::as_str), Some("-q" | "--query"));
+        out.push(match a.strip_prefix("--query=") {
+            _ if after => shell::query(&a).into_owned(),
+            Some(q) => format!("--query={}", shell::query(q)),
+            None => a,
+        });
+    }
+    out
+}
+
 /// The command line this tyr was started with; lossy: a path that is no Unicode is one here too.
 fn as_given() -> Word {
-    let given: Vec<Word> = (shell::arguments().iter().skip(1))
-        .map(|a| shell_word(&a.to_string_lossy()))
-        .collect();
+    let args = std::env::args_os().skip(1);
+    let args = with_queries(args.map(|a| a.to_string_lossy().into_owned()));
+    let given: Vec<Word> = args.iter().map(|a| shell_word(a)).collect();
     tyr_core::words!("tyr {}", Word::all(&given))
 }
 
@@ -3135,7 +3150,7 @@ fn query_hint(ws: &Workspace, paths: &[String], asks: Asks) -> Result<()> {
             .iter()
             .any(|t| p.contains(t));
         if looks_like_query && !ws.locate(p).exists() {
-            let query = shell::word(p, |p| shell::single_quoted(p, ""));
+            let query = shell::word(&shell::query(p), |p| shell::single_quoted(p, ""));
             let hint = match asks {
                 Asks::Query => match query.text() {
                     Some(query) => format!("To filter with a query, use -q {query}"),

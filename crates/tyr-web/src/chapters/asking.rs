@@ -456,16 +456,18 @@ impl Asking {
 
 /// The command that does what `a`, arguments of `edit_doc`, asks for.
 pub(super) fn command(a: &Value) -> Word {
-    let word = |k: &str| match &a[k] {
-        Value::Number(n) => Some(words!("{n}")),
-        v => v.as_str().map(shell_word),
-    };
-    let mut cmd = words!("tyr doc {}", word("file").unwrap_or_default());
+    let file = a["file"].as_str().map(shell_word);
+    let mut cmd = words!("tyr doc {}", file.unwrap_or_default());
     for k in [
         "move", "add", "replace", "with", "line", "before", "after", "under", "to",
     ] {
-        if let Some(v) = word(k) {
-            cmd = words!("{} --{k} {}", cmd, v);
+        let flag = format!("--{k}");
+        let given = match &a[k] {
+            Value::Number(n) => Some(words!("{flag} {n}")),
+            v => v.as_str().map(|v| option(&flag, v)),
+        };
+        if let Some(given) = given {
+            cmd = words!("{} {}", cmd, given);
         }
     }
     cmd

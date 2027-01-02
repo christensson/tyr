@@ -12,7 +12,7 @@ use serde::Serialize;
 use super::kept::AsOf;
 use super::{Pending, ReviewArgs, written};
 use crate::api::history::{Reviewed, ReviewedCache, reviewed_in, reviewed_version};
-use crate::api::{Workspace, command_word, hashes_in_file};
+use crate::api::{Workspace, command_word, hashes_in_file, option_word, query_word};
 use crate::graph::{ItemRef, World};
 use crate::model::Model;
 use crate::review::same::{Alone, Change, Past, SmallChange, Then, parts_changed, small, words};
@@ -412,15 +412,12 @@ fn narrowed(args: &ReviewArgs) -> Word {
     // Each with a space before it.
     let mut all = vec![Word::default()];
     all.extend(args.items.iter().map(|i| command_word(i)));
-    for (flag, value) in [
-        ("--link", &args.link_type),
-        ("--to", &args.to),
-        ("--query", &args.query),
-    ] {
+    for (flag, value) in [("--link", &args.link_type), ("--to", &args.to)] {
         if let Some(v) = value {
-            all.push(crate::words!("{flag} {}", command_word(v)));
+            all.push(option_word(flag, v));
         }
     }
+    all.extend(args.query.iter().map(|q| query_word(q)));
     Word::all(&all)
 }
 

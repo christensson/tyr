@@ -5,12 +5,9 @@
 //! nobody knows whether a command lands in PowerShell or in `cmd.exe`, so there is one form that
 //! both read alike ([`windows_word`]).
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt::{Arguments, Display, Formatter, Write};
-
-/// The word that makes PowerShell hand over the rest of the line as it stands. `cmd.exe` knows
-/// no such word and gives it to tyr, which leaves it out ([`arguments`]).
-pub const VERBATIM: &str = "--%";
 
 thread_local! {
     /// Whether the computer with the project runs Windows. Only the browser app, which has one
@@ -41,13 +38,6 @@ pub fn as_on_windows<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// The arguments tyr was started with, its own name first, without [`VERBATIM`] on Windows.
-pub fn arguments() -> Vec<std::ffi::OsString> {
-    (std::env::args_os())
-        .filter(|a| !cfg!(windows) || a != VERBATIM)
-        .collect()
-}
-
 /// A word of a command, several, or a whole command, written for the shells of this computer; or
 /// that no form holds one of its texts, so that there is no command to show.
 ///
@@ -60,15 +50,16 @@ pub fn arguments() -> Vec<std::ffi::OsString> {
 #[must_use]
 pub struct Word(Option<String>);
 
-/// Why there is no command, as a sentence: for a place that goes on with what to do instead.
-pub const WHY_NO_COMMAND: &str = "No command is shown: a name or text in it has a line break, or \"|\" or \"&&\" after a curly quote, which PowerShell or cmd.exe would take for the start of another command.";
+/// Why there is no command, as a sentence: for a place that goes on with what to do instead. It is
+/// true of every text that [`windows_word`] has no form for.
+pub const WHY_NO_COMMAND: &str = "No command is shown: cmd.exe and the versions of PowerShell do not read a name or text in it alike, as with a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places.";
 
 /// [`WHY_NO_COMMAND`], with what to do instead.
-pub const NO_COMMAND: &str = "No command is shown: a name or text in it has a line break, or \"|\" or \"&&\" after a curly quote, which PowerShell or cmd.exe would take for the start of another command. Use the terminal UI or the web UI for it.";
+pub const NO_COMMAND: &str = "No command is shown: cmd.exe and the versions of PowerShell do not read a name or text in it alike, as with a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places. Use the terminal UI or the web UI for it.";
 
 /// What [`hint!`](crate::hint) writes for a command in backticks that there is none of: it stands
 /// wherever the command would in a sentence.
-pub const NOT_SHOWN: &str = "a command that is not shown (a name or text in it has a line break, or \"|\" or \"&&\" after a curly quote, which PowerShell or cmd.exe would take for the start of another command; the terminal UI and the web UI need none)";
+pub const NOT_SHOWN: &str = "a command that is not shown (cmd.exe and the versions of PowerShell do not read a name or text in it alike, as with a line break, a double quote of any kind, a backtick, or a \"$\", \"%\" or \"\\\" in some places; the terminal UI and the web UI need none)";
 
 /// A text in tyr's own code, never one that a user wrote.
 impl From<&'static str> for Word {
@@ -294,17 +285,56 @@ pub fn joined(flag: &str, value: &str, posix: impl FnOnce(&str) -> String) -> Wo
 }
 
 fn windows_joined(flag: &str, value: &str) -> Word {
-    match bare(value) && !value.contains(',') {
+    match value.is_empty() || (bare(value) && !value.contains(',')) {
         true => Word::plain(format!("{flag}={value}")),
         false => windows_quoted(&format!("{flag}={value}")),
     }
 }
 
+/// `flag value` of a command, `posix` writing the value; on Windows `flag=value` where the value by
+/// itself has no form: an empty one, or one that begins with what has to stand in quotes.
+pub fn option(flag: &str, value: &str, posix: impl FnOnce(&str) -> String) -> Word {
+    let value_word = word(value, posix);
+    match value_word.text().is_none() && flag.starts_with("--") {
+        true => windows_joined(flag, value),
+        false => crate::words!("{flag} {}", value_word),
+    }
+}
+
+/// The query `text` as a command holds it: on Windows with its strings in single quotes, which mean
+/// the same to tyr, since no form holds a double one. A query that this could change is left.
+pub fn query(text: &str) -> Cow<'_, str> {
+    if !on_windows() {
+        return text.into();
+    }
+    windows_query(text).map_or(text.into(), Cow::from)
+}
+
+fn windows_query(text: &str) -> Option<String> {
+    // `"""` begins a string that may hold quotes, `//` a comment.
+    if text.contains("\"\"\"") || text.contains("//") {
+        return None;
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['"', '\'']) {
+        let quote = &rest[at..at + 1];
+        let (inside, after) = rest[at + 1..].split_once(quote)?;
+        // `\"` ends no string, and a `\'` would end none.
+        if inside.contains(['"', '\'']) || inside.ends_with('\\') {
+            return None;
+        }
+        out.push_str(&rest[..at]);
+        out.push_str(&format!("'{inside}'"));
+        rest = after;
+    }
+    Some(out + rest)
+}
+
 /// `text` as one word for Windows PowerShell 5.1, PowerShell 7 and `cmd.exe`: as it is; in
-/// double quotes; or, where PowerShell would read something in those, after [`VERBATIM`] and with
-/// each double quote doubled, which `cmd.exe` and PowerShell then both pass on untouched.
+/// double quotes; or in those with single characters outside them ([`windows_quoted`]).
 ///
-/// None for what no form can hold ([`unwritable`]).
+/// None for what has no form that all three read alike.
 pub fn windows_word(text: &str) -> Word {
     // PowerShell reads a `~` or `#` that begins a word, and parts `-a.b` and `-a,b` in two.
     let flag = text.starts_with('-');
@@ -313,6 +343,8 @@ pub fn windows_word(text: &str) -> Word {
         || (flag && !text.starts_with("--") && text.contains(['.', ':']));
     match bare(text) && !read {
         true => Word::plain(text),
+        // PowerShell takes this one out, in quotes too, and reads the next word otherwise.
+        false if text == "--%" => Word(None),
         false => windows_quoted(text),
     }
 }
@@ -325,76 +357,83 @@ fn bare(text: &str) -> bool {
     !text.is_empty() && commas && is_plain(text, r"-_./\:=+~,#")
 }
 
-/// What PowerShell takes for a double quote, besides `"`.
-const CURLY: [char; 3] = ['“', '”', '„'];
+/// What no form holds anywhere in a word. `cmd.exe` runs a second line as a command. PowerShell takes
+/// the curly quotes for double ones and a backtick for an escape, `cmd.exe` neither. A double quote
+/// reaches a program with a `\` from PowerShell 7.3 and later, without one from those before.
+const NEVER: [char; 7] = ['\n', '\r', '"', '“', '”', '„', '`'];
 
-/// Whether `text` holds what one of the shells would run as another command in every form: a line
-/// break, or a `|` or `&&` after an odd number of curly quotes, at which PowerShell takes the
-/// quotes for closed, also after [`VERBATIM`].
-fn unwritable(text: &str) -> bool {
-    let mut odd = false;
-    text.char_indices().any(|(at, c)| {
-        odd ^= CURLY.contains(&c);
-        matches!(c, '\n' | '\r') || (odd && (c == '|' || text[at..].starts_with("&&")))
-    })
-}
-
+/// `text` in double quotes, but for what one of the shells reads in those: the `$` of a variable or of
+/// `$(…)`, the first `%` of `%NAME%`, and a `\` before a closing quote. Each stands between two quoted
+/// parts: `costs" "$"5"`. PowerShell takes what follows a closing quote for a second argument where the
+/// word begins with a quote, so the name of a flag or field, or a first letter or sign, is before it.
 fn windows_quoted(text: &str) -> Word {
-    if unwritable(text) {
+    let ends_open = text.ends_with('\\');
+    if text.is_empty()
+        || text.contains(NEVER)
+        || text.contains("$$")
+        // Windows PowerShell 5.1 puts quotes around a word with a space, and leaves the `\`.
+        || (ends_open && text.contains(char::is_whitespace))
+    {
         return Word(None);
     }
-    // PowerShell ends a string at the curly quotes too. An empty word, and one with a `\` at its
-    // end, reach a program otherwise from Windows PowerShell 5.1 than from PowerShell 7.
-    let verbatim = text.is_empty()
-        || text.ends_with('\\')
-        || text.contains(['"', '$', '`'])
-        || text.contains(CURLY)
-        || variable(text);
-    if !verbatim {
+    let parts: Vec<usize> = (text.match_indices(['$', '%']))
+        .map(|(at, _)| at)
+        .filter(|at| is_read(&text[*at..]))
+        .collect();
+    if parts.is_empty() && !ends_open {
         return Word(Some(format!("\"{text}\"")));
     }
-    let mut out = format!("{VERBATIM} \"");
-    let mut slashes = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        match c {
-            '\\' => slashes += 1,
-            // A program halves the `\` before a quote.
-            '"' => {
-                out.push_str(&"\\".repeat(slashes));
-                out.push('"');
-                slashes = 0;
-            }
-            _ => slashes = 0,
-        }
-        out.push(c);
-        // `%NAME%` is a variable, in quotes too: a quote in the name makes it none that exists.
-        if c == '%'
-            && variable(&text[at..])
-            && let Some((_, n)) = chars.next_if(|(_, n)| names_variable(*n))
-        {
-            out.push_str(&format!("\"{n}\""));
-        }
+    let start = before_quotes(text);
+    if start == 0 {
+        return Word(None);
     }
-    out.push_str(&"\\".repeat(slashes));
-    out.push('"');
+    let mut out = text[..start].to_string();
+    let mut from = start;
+    for at in parts.into_iter().chain([text.len()]) {
+        // The first character may be one of them.
+        if at < start {
+            continue;
+        }
+        let inside = text[from..at].trim_end_matches('\\');
+        if !inside.is_empty() {
+            out.push_str(&format!("\"{inside}\""));
+        }
+        let end = (at + 1).min(text.len());
+        out.push_str(&text[from + inside.len()..end]);
+        from = end;
+    }
     Word(Some(out))
 }
 
-/// Whether `text` may hold a `%NAME%`.
-fn variable(text: &str) -> bool {
-    text.match_indices('%').any(|(at, _)| {
-        let rest = &text[at + 1..];
-        rest.starts_with(names_variable) && rest.contains('%')
-    })
+/// How much of `text`, which goes on in quotes, can stand before them: `--flag=` or `name=`, letters
+/// and digits, or a first `$`, `%` or `/`.
+fn before_quotes(text: &str) -> usize {
+    let name = text.strip_prefix("--").unwrap_or(text);
+    let end = |t: &str, more: &str| t.find(|c: char| !is_plain(c.encode_utf8(&mut [0; 4]), more));
+    if let Some(n) = end(name, "-_")
+        && name.starts_with(char::is_alphanumeric)
+        && name[n..].starts_with('=')
+    {
+        return text.len() - name.len() + n + 1;
+    }
+    match text.starts_with(['$', '%', '/']) {
+        true => 1,
+        false => end(text, "_").unwrap_or(text.len()),
+    }
 }
 
-fn names_variable(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+/// Whether a shell may read something else than `text` in quotes, which begins with `$` or `%`.
+fn is_read(text: &str) -> bool {
+    let rest = &text[1..];
+    match text.starts_with('$') {
+        // No variable is called so; `'` ends the pattern of a query.
+        true => !(rest.is_empty() || rest.starts_with([' ', '\'', '.', ',', ';', ')', '/', '\\'])),
+        false => rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') && rest.contains('%'),
+    }
 }
 
 /// The words of `line` as a Windows program is given them (Rust's standard library and
-/// Microsoft's C runtime split alike), without [`VERBATIM`].
+/// Microsoft's C runtime split alike).
 pub fn windows_words(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word: Option<String> = None;
@@ -429,7 +468,6 @@ pub fn windows_words(line: &str) -> Vec<String> {
         }
     }
     out.extend(word);
-    out.retain(|w| w != VERBATIM);
     out
 }
 
@@ -469,12 +507,10 @@ fn windows_commands(text: &str) -> String {
     out
 }
 
-/// `command` with each quoted word as [`windows_word`] writes it; one that is written for
-/// Windows already is left.
+/// `command` with each quoted word as [`windows_word`] writes it, a query in `-q` or `--query` as
+/// [`windows_query`], and the value of a flag as [`option`]; one that is written for Windows already
+/// is left.
 fn windows_command(command: &str) -> Word {
-    if command.contains(&format!("{VERBATIM} ")) {
-        return Word::plain(command);
-    }
     let mut out = String::new();
     let mut rest = command;
     while !rest.is_empty() {
@@ -494,10 +530,23 @@ fn windows_command(command: &str) -> Word {
         });
         let (word, after) = rest.split_at(end.unwrap_or(rest.len()));
         match crate::api::events::results::posix_words(word).as_deref() {
-            Ok([w]) if word.contains(['"', '\'']) => match windows_word(w).text() {
-                Some(w) => out.push_str(w),
-                None => return Word(None),
-            },
+            Ok([w]) if word.contains(['"', '\'']) => {
+                let flag = out.trim_end().rsplit(' ').next().unwrap_or_default();
+                let of_query = matches!(flag, "-q" | "--query");
+                let query = of_query.then(|| windows_query(w)).flatten();
+                let w = query.as_deref().unwrap_or(w);
+                match windows_word(w).text() {
+                    Some(w) => out.push_str(w),
+                    None if flag.starts_with("--") && flag.len() > 2 && !flag.contains('=') => {
+                        let Some(joined) = windows_joined(flag, w).0 else {
+                            return Word(None);
+                        };
+                        out.truncate(out.trim_end().len() - flag.len());
+                        out.push_str(&joined);
+                    }
+                    None => return Word(None),
+                }
+            }
             _ => out.push_str(word),
         }
         let spaces = after.len() - after.trim_start_matches(' ').len();

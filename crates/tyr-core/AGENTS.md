@@ -78,7 +78,8 @@ change needs, common pitfalls.
   0029), `formats/` (Markdown, comment lexer (`comment/strings.rs`: strings that hold code or end in ways of their own), `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `shell.rs` (a word of a command tyr shows,
   quoted for the shells of the computer with the project; ADR 0075: every name, path or text in a hint's
-  command goes through `api::command_word`, `flag_word` for `--flag=value`, `name_word` or `name_flag`, and the
+  command goes through `api::command_word`, `option_word` for `--flag value`, `flag_word` for `--flag=value`,
+  `query_word` for a query, `name_word` or `name_flag`, and the
   text through `hint!`, a command alone through `words!`: on Windows there may be none),
   `sort.rs` (stable sorts through one copy of std's, for the wasm's size), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022;

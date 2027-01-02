@@ -4207,11 +4207,16 @@ fn unlink_takes_out_every_link_or_none() {
         json!({"from": "SW-BRK-1", "to": ["SW-BRK-2", "SYS-BRK-1"]}),
     );
     let text = r["content"][0]["text"].as_str().unwrap();
+    // On Windows a command holds no double quote within a word.
+    let query = match cfg!(windows) {
+        true => "\"key in ['SW-BRK-1', 'SW-BRK-2']\"",
+        false => "'key in [\"SW-BRK-1\", \"SW-BRK-2\"]'",
+    };
     assert!(
-        text.contains(
-            "but SW-BRK-2 links to SYS-BRK-1. If that was meant: `tyr_unlink (query: 'key in \
-             [\"SW-BRK-1\", \"SW-BRK-2\"]', SYS-BRK-1)`"
-        ),
+        text.contains(&format!(
+            "but SW-BRK-2 links to SYS-BRK-1. If that was meant: `tyr_unlink (query: {query}, \
+             SYS-BRK-1)`"
+        )),
         "{text}"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), was);

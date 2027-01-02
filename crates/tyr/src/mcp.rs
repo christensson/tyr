@@ -1539,21 +1539,21 @@ mod tests {
         // that stays one, as they are there.
         for (windows, shown) in [
             (
-                "`tyr set A-1 --% \"title=the \"\"on\"\" lamp\" --project a/b`",
-                "`tyr_set (A-1, 'title=the \"on\" lamp', project: a/b)`",
+                "`tyr set A-1 title=\"costs \"$\"5\" --project a/b`",
+                "`tyr_set (A-1, 'title=costs $5', project: a/b)`",
             ),
             (
                 "`tyr link \"--instead-of=-a b\" A-1 NEW`",
                 "`tyr_link (instead_of: \"-a b\", A-1, NEW)`",
             ),
             (
-                "`tyr -C --% \"C:\\my $a\" check`",
-                "`tyr_check` on `tyr -C --% \"C:\\my $a\" mcp`",
+                "`tyr -C C\":\\my \"$\"a\" check`",
+                "`tyr_check` on `tyr -C C\":\\my \"$\"a\" mcp`",
             ),
             (r"`tyr -C d:\ check`", r"`tyr_check` on `tyr -C d:\ mcp`"),
             (
-                "`tyr known-gaps --add A-1 --% \"--reason=the \"\"on\"\" lamp\"`",
-                "`tyr known-gaps --add A-1 --reason='the \"on\" lamp'`",
+                "`tyr known-gaps --add A-1 --reason=\"costs \"$\"5\"`",
+                "`tyr known-gaps --add A-1 --reason='costs $5'`",
             ),
         ] {
             assert_eq!(crate::render::for_tools_from(windows, true), shown);

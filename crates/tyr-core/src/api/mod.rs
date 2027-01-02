@@ -2650,13 +2650,22 @@ pub fn flag_word(flag: &str, value: &str) -> Word {
     crate::shell::joined(flag, value, posix_word)
 }
 
+/// `flag value` of a command, the value as [`command_word`] writes it ([`crate::shell::option`]).
+pub fn option_word(flag: &str, value: &str) -> Word {
+    crate::shell::option(flag, value, posix_word)
+}
+
+/// `--query` with `query` ([`crate::shell::query`]), the rest as [`option_word`].
+pub fn query_word(query: &str) -> Word {
+    option_word("--query", &crate::shell::query(query))
+}
+
 /// `words` of a command that a hint names, each written by [`command_word`], as its
 /// operands: after a `--` when one begins with `-`, which would be read as a flag.
 pub fn operands<'a>(words: impl IntoIterator<Item = &'a Word>) -> Word {
     let all: Vec<&Word> = words.into_iter().collect();
     let flag = |w: &&Word| {
         let w = w.text().unwrap_or_default();
-        let w = w.strip_prefix("--% ").unwrap_or(w);
         w.trim_start_matches(['"', '\'']).starts_with('-')
     };
     let words = Word::all(all.iter().copied());
@@ -2684,7 +2693,7 @@ pub fn point_at_command(from: &[String], link_type: Option<&str>, to: &str, old:
     let words = operands(&words);
     let old = match old.starts_with('-') {
         true => flag_word("--instead-of", old),
-        false => words!("--instead-of {}", command_word(old)),
+        false => option_word("--instead-of", old),
     };
     match ends_flags(&words) {
         true => words!("tyr link {} {}", old, words),

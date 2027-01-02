@@ -2261,12 +2261,17 @@ pub(crate) fn shell_word(w: &str) -> Word {
     shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%#"))
 }
 
-/// A text that may have several lines, for a command: its first line alone, with `…`, which a POSIX
+/// `flag w`, the word as [`shell_word`] writes it ([`shell::option`]).
+pub(crate) fn option(flag: &str, w: &str) -> Word {
+    shell::option(flag, w, |w| shell::single_quoted(w, "-_./:=,+@%#"))
+}
+
+/// [`option`] with a text that may have several lines: its first line alone, with `…`, which a POSIX
 /// shell runs all the same; for Windows the whole text, or that there is no command (ADR 0075).
-pub(super) fn text_word(text: &str) -> Word {
+pub(super) fn text_option(flag: &str, text: &str) -> Word {
     match shell::on_windows() {
-        true => shell_word(text),
-        false => shell_word(&first_line(text)),
+        true => option(flag, text),
+        false => option(flag, &first_line(text)),
     }
 }
 

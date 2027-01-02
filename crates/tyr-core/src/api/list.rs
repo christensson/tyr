@@ -587,7 +587,7 @@ fn search_flag(words: &str) -> Word {
     // `=`: words that start with a dash would be read as a flag.
     match words.starts_with('-') {
         true => crate::api::flag_word("--search", words),
-        false => crate::words!("--search {}", crate::api::command_word(words)),
+        false => crate::api::option_word("--search", words),
     }
 }
 

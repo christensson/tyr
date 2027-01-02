@@ -454,7 +454,7 @@ impl Holder {
 /// This process's command line for [`Holder`]: the program's name and its arguments, on
 /// one line, at most 100 characters.
 fn command_line() -> String {
-    let mut args = crate::shell::arguments().into_iter();
+    let mut args = std::env::args_os();
     let program = args
         .next()
         .map(PathBuf::from)

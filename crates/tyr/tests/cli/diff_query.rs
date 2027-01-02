@@ -227,14 +227,14 @@ fn release_notes_as_markdown() {
         .replace(&short("v1"), "<v1>")
         .replace(&short("v2"), "<v2>");
     let query =
-        tyr_core::shell::command_here("'type == \"req\" && (needs + doc.needs).size() == 0'");
+        tyr_core::shell::command_here("-q 'type == \"req\" && (needs + doc.needs).size() == 0'");
     assert_eq!(
         text,
         concat!(
             "<!--\n",
             "A draft of release notes, to be edited. It is no evidence: `tyr report` makes that.\n",
             "Made by: tyr diff --base v1 --head v2 --markdown ",
-            "-q QUERY --field needs\n",
+            "QUERY --field needs\n",
             "-->\n\n",
             "# Changes from v1 to v2\n\n",
             "## Changed\n\n",

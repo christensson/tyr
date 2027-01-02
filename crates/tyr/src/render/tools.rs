@@ -93,9 +93,23 @@ fn plainly(words: &[String]) -> String {
     all.collect::<Vec<_>>().join(" ")
 }
 
-/// Whether `cmd` has a word as only Windows' shells need it.
+/// Whether `cmd` has a word as only Windows' shells need it: a flag within the quotes, or quotes that
+/// begin within a word.
 fn for_windows(cmd: &str) -> bool {
-    cmd.contains("--% ") || cmd.contains("\"--")
+    let mut quote = None;
+    let mut before = ' ';
+    cmd.contains("\"--")
+        || cmd.chars().any(|c| {
+            let within = c == '"' && quote.is_none() && before != ' ';
+            match quote {
+                Some(q) if q == c => quote = None,
+                // An example in tyr's own text may have single ones.
+                None if c == '"' || (c == '\'' && matches!(before, ' ' | '=')) => quote = Some(c),
+                _ => {}
+            }
+            before = c;
+            within
+        })
 }
 
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.

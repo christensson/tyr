@@ -2,7 +2,7 @@
 //! or nothing is written, and the refusal names the pairs without. With a query for the
 //! sources each target has one, and the items without are counted.
 
-use crate::api::{Workspace, command_word, operands};
+use crate::api::{Workspace, command_word, operands, query_word};
 use crate::edit::{Change, FilesPlan};
 use crate::graph::{ItemRef, World};
 use crate::linktext::{by_id, by_key};
@@ -286,8 +286,8 @@ fn commands(
             let keys: Option<Vec<String>> = from.iter().map(|(i, _)| key(*i)).collect();
             match keys.filter(|keys| keys.len() > 1) {
                 Some(keys) => {
-                    let query = command_word(&format!("key in [{}]", keys.join(", ")));
-                    vec![unlink(None, &crate::words!("--query {} ", query), to)]
+                    let query = query_word(&format!("key in [{}]", keys.join(", ")));
+                    vec![unlink(None, &crate::words!("{} ", query), to)]
                 }
                 None => (from.iter())
                     .map(|(_, word)| unlink(Some(word), &Word::plain(""), to))

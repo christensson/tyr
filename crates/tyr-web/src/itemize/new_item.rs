@@ -624,41 +624,41 @@ pub(crate) fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<
 }
 
 /// The command `create`'s arguments `a` for one item stand for, a long text shortened to its
-/// first line ([`text_word`]); `name` gives an item's name for its id.
+/// first line ([`text_option`]); `name` gives an item's name for its id.
 pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
     let s = |k: &str| a[k].as_str().map(str::to_string);
-    let like = s("like").map(|id| words!("--like {}", shell_word(&name(&id))));
+    let like = s("like").map(|id| option("--like", &name(&id)));
     let of_type = s("type").map(|t| words!("{t}"));
     let mut cmd = words!("tyr create {}", of_type.or(like).unwrap_or_default());
-    let mut add = |flag: &str, v: Word| cmd = words!("{} {flag}{}", cmd, v);
+    let mut add = |w: Word| cmd = words!("{} {}", cmd, w);
     if let Some(f) = s("file") {
-        add("", shell_word(&f));
+        add(shell_word(&f));
     }
     if let Some(h) = s("under") {
-        add("--under ", shell_word(&h));
+        add(option("--under", &h));
     }
     if a["first"] == true {
-        add("", shell_word("--first"));
+        add(shell_word("--first"));
     }
     if let Some(p) = s("prose") {
-        add("--prose ", text_word(&p));
+        add(text_option("--prose", &p));
     }
     if let Some(l) = a["line"].as_u64() {
-        add("--line ", shell_word(&l.to_string()));
+        add(option("--line", &l.to_string()));
     }
-    for (k, flag) in [("before", "--before "), ("after", "--after ")] {
+    for (k, flag) in [("before", "--before"), ("after", "--after")] {
         if let Some(id) = s(k) {
-            add(flag, shell_word(&name(&id)));
+            add(option(flag, &name(&id)));
         }
     }
     if let Some(t) = s("doc_title") {
-        add("--doc-title ", shell_word(&t));
+        add(option("--doc-title", &t));
     }
     if let Some(t) = s("title") {
-        add("--title ", shell_word(&t));
+        add(option("--title", &t));
     }
     if let Some(t) = s("text") {
-        add("--text ", text_word(&t));
+        add(text_option("--text", &t));
     }
     let list = |k: &str| -> Vec<String> {
         (a[k].as_array().into_iter().flatten())
@@ -666,11 +666,11 @@ pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
             .collect()
     };
     for x in list("fields") {
-        add("-f ", text_word(&x));
+        add(text_option("-f", &x));
     }
     for x in list("link") {
         let named = x.split_once('=').map(|(l, id)| format!("{l}={}", name(id)));
-        add("-l ", shell_word(&named.unwrap_or(x)));
+        add(option("-l", &named.unwrap_or(x)));
     }
     cmd
 }

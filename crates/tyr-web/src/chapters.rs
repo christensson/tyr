@@ -16,7 +16,7 @@ use tyr_core::api::place::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlaces, Out
 use crate::drafts::{self, Of};
 use crate::icons::Icon;
 use crate::itemize::new_item::OPENS;
-use crate::itemize::{Places, Spot, new_item, shell_word};
+use crate::itemize::{Places, Spot, new_item, option, shell_word};
 use crate::latest::{Latest, Question};
 use crate::md::{code_spans, escape};
 use crate::moving::{NEW_FILE, may_hold, select, stepped};

@@ -9,7 +9,7 @@ use tyr_core::shell::Word;
 use tyr_core::words;
 use wasm_bindgen::JsCast;
 
-use crate::itemize::{Places, Spot, new_item, shell_word};
+use crate::itemize::{Places, Spot, new_item, option, shell_word};
 use crate::latest::Latest;
 use crate::md::escape;
 use crate::state::store;
@@ -236,9 +236,9 @@ impl Moving {
 /// The command that does what `a`, the arguments of `move`, asks for, items named by `name`.
 fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
     let mut cmd = Word::from("tyr move");
-    let mut add = |flag: &str, v: &str| cmd = words!("{} {flag}{}", cmd, shell_word(v));
+    let mut add = |w: Word| cmd = words!("{} {}", cmd, w);
     for i in a["items"].as_array().into_iter().flatten() {
-        add("", &name(i.as_str().unwrap_or_default()));
+        add(shell_word(&name(i.as_str().unwrap_or_default())));
     }
     for (k, item) in [
         ("to", false),
@@ -248,14 +248,14 @@ fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
     ] {
         if let Some(v) = a[k].as_str() {
             let v = if item { name(v) } else { v.to_string() };
-            add(&format!("--{k} "), &v);
+            add(option(&format!("--{k}"), &v));
         }
     }
     if a["first"] == true {
-        add("", "--first");
+        add(Word::from("--first"));
     }
     if let Some(l) = a["line"].as_u64() {
-        add("--line ", &l.to_string());
+        add(option("--line", &l.to_string()));
     }
     cmd
 }

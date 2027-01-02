@@ -102,12 +102,12 @@ project. `events` takes the run's files (or globs) instead, which the scan does 
 
 **Commands that tyr shows.** You can paste a command from a hint, the web UI or a report into your
 shell: a name, path or text that the shell would read otherwise is in quotes. On Windows it is
-written so that PowerShell and `cmd.exe` both read it: words in double quotes, and `--%` before one
-that PowerShell would change, such as a title with `$` or `"`
-(`tyr set SW-1 --title --% "the ""on"" lamp"`). tyr leaves out the `--%` that `cmd.exe` passes on.
-A text of several lines, or one with `|` or `&&` within curly quotes, can't be written for both: a
-sentence then stands in the place of the command (in JSON `null`). Use the terminal UI or the web UI
-there.
+written so that `cmd.exe`, Windows PowerShell and PowerShell 7 all read it: words in double quotes, with
+a character that one of them would read in those between two quoted parts
+(`tyr set SW-1 --title="costs "$"5"`), and the strings of a query in single quotes. Some words can't be
+written for all three: one with a line break, a double or curly quote, a backtick or `$$`, or one with a
+space that ends in `\`. A sentence then stands in the place of the command (in JSON `null`). Use the
+terminal UI or the web UI there.
 
 **Refusing a change made meanwhile.** Commands that change an item, a document or the model
 take `--expected HASH`: the change is refused when it changed since you read it (see

@@ -143,6 +143,10 @@ fn sh(w: &str) -> Word {
     tyr_core::shell::word(w, posix)
 }
 
+fn option(flag: &str, w: &str) -> Word {
+    tyr_core::shell::option(flag, w, posix)
+}
+
 fn posix(w: &str) -> String {
     if !w.is_empty()
         && w.chars()
@@ -167,7 +171,7 @@ pub fn ref_command(args: &Value) -> Word {
     }
     if let Some(cols) = args["columns"].as_array() {
         let cols: Vec<&str> = cols.iter().filter_map(Value::as_str).collect();
-        c.push(words!("--columns {}", sh(&cols.join(","))));
+        c.push(option("--columns", &cols.join(",")));
     }
     for (flag, key) in [
         ("--mention", "mention"),
@@ -178,7 +182,11 @@ pub fn ref_command(args: &Value) -> Word {
         ("--after", "after"),
     ] {
         if let Some(v) = args[key].as_str() {
-            c.push(words!("{flag} {}", sh(v)));
+            let v = match key {
+                "query" => tyr_core::shell::query(v),
+                _ => v.into(),
+            };
+            c.push(option(flag, &v));
         }
     }
     for flag in ["limit", "line"] {
@@ -1055,6 +1063,11 @@ mod tests {
         assert_eq!(
             ref_command(&a),
             "tyr ref doc.md --list -q 'type == \"sw_req\"' --sort key --limit 5"
+        );
+        // No form for Windows holds a double quote: single ones mean the same in a query.
+        assert_eq!(
+            tyr_core::shell::as_on_windows(|| ref_command(&a)),
+            "tyr ref doc.md --list -q \"type == 'sw_req'\" --sort key --limit 5"
         );
         l.limit = "five".into();
         assert!(ref_args(Kind::List, "doc.md", None, &l).is_err());

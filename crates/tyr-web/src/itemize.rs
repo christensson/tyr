@@ -31,7 +31,7 @@ pub(crate) mod new_item;
 pub use form::form_body;
 use form::*;
 pub(crate) mod back;
-pub(crate) use form::{field_row, mark_unchosen, shell_word, target_with, ticked};
+pub(crate) use form::{field_row, mark_unchosen, option, shell_word, target_with, ticked};
 pub use new_item::{
     Beside, in_the_way, land, like_focused, on_page, open_beside, open_file, open_new, or_page,
     page_of, page_renamed, settle, slot, start, to_next_line, unfinished, ways,

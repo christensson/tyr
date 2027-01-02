@@ -330,6 +330,11 @@ fn places_offered_and_sent() {
     let on_windows = |a: &Value| tyr_core::shell::as_on_windows(|| command(a, &name));
     assert_eq!(on_windows(&p), "tyr create req a.md --prose One. --line 3");
     assert_eq!(on_windows(&a).text(), None);
+    let some = json!({"type": "req", "file": "a.md", "title": "(a) $5", "text": ""});
+    assert_eq!(
+        on_windows(&some),
+        "tyr create req a.md --title=\"(a) \"$\"5\" --text="
+    );
     let said = crate::effects::of_form(&on_windows(&a));
     assert!(said.starts_with(tyr_core::shell::WHY_NO_COMMAND), "{said}");
     // A heading chosen alone is one to put an item under.

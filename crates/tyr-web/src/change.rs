@@ -18,7 +18,7 @@ use crate::api::ApiError;
 use crate::choice::{Choice, choice_box};
 use crate::drafts::{self, Of};
 use crate::edit::{FieldSpec, field_input, type_fields_in, write_in_form};
-use crate::itemize::shell_word;
+use crate::itemize::{option, shell_word};
 use crate::leave::Leave;
 use crate::md::escape;
 use crate::pointing::Looking;
@@ -545,7 +545,7 @@ fn point_command(names: &[String], l: &Linked, to: Option<&str>) -> Word {
     match to {
         Some(to) => {
             let cmd = link_command("link", names, &l.link_type, to);
-            words!("{} --instead-of {}", cmd, shell_word(&old))
+            words!("{} {}", cmd, option("--instead-of", &old))
         }
         None => link_command("unlink", names, &l.link_type, &old),
     }
@@ -564,7 +564,11 @@ fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> Word {
         false => String::new(),
     };
     let q = format!("key in [{}{more}]", some.join(", "));
-    words!("tyr {verb} -q {} {}", shell_word(&q), rest)
+    words!(
+        "tyr {verb} -q {} {}",
+        shell_word(&tyr_core::shell::query(&q)),
+        rest
+    )
 }
 
 /// The first `n` of `names`, and how many more there are.
@@ -1624,7 +1628,7 @@ mod tests {
         });
         for (cmd, last) in all
             .iter()
-            .zip(["SYS-32 status=done", "\"\"SYS-32\"\"]\" refines S-1"])
+            .zip(["SYS-32 status=done", "'SYS-32']\" refines S-1"])
         {
             let cmd = cmd.text().unwrap();
             assert!(cmd.ends_with(last) && !cmd.contains('…'), "{cmd}");

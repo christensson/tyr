@@ -5,7 +5,7 @@ use std::path::{Component, Path};
 
 use super::{DIFF_LIMIT, DiffMarks, ReportArgs};
 use crate::api::events::{as_given, glob_dir, plain, shown, slashed};
-use crate::api::{Workspace, command_word as word, flag_word, operands};
+use crate::api::{Workspace, command_word as word, flag_word, operands, option_word};
 use crate::shell::Word;
 
 /// The options of `args` that change what a report for `ws` says, as on the command line. No
@@ -38,7 +38,7 @@ fn option(name: &str, value: Option<&str>) -> Word {
     match value {
         // Else it would be read as the next flag.
         Some(v) if v.starts_with('-') => flag_word(&format!("--{name}"), v),
-        Some(v) => crate::words!("--{name} {}", word(v)),
+        Some(v) => option_word(&format!("--{name}"), v),
         None => Word::plain(format!("--{name}")),
     }
 }
@@ -54,7 +54,7 @@ impl ReportArgs {
         all.extend(
             global
                 .iter()
-                .map(|(name, value)| crate::words!("{name} {}", word(&typed(value)))),
+                .map(|(name, value)| option_word(name, &typed(value))),
         );
         all.push(Word::plain("report"));
         // With `/` on Windows too, as the manifest has them.
@@ -64,7 +64,7 @@ impl ReportArgs {
         };
         let options = args.options(skip);
         all.extend(options.iter().map(|(name, v)| option(name, v.as_deref())));
-        all.push(crate::words!("--out {}", word(&typed(out))));
+        all.push(option_word("--out", &typed(out)));
         let paths: Vec<Word> = self.paths.iter().map(|p| word(p)).collect();
         if !paths.is_empty() {
             all.push(operands(&paths));
