@@ -246,11 +246,16 @@ async fn a_report_is_of_one_state() {
         n.store(0, SeqCst);
         let doc = root.join(DOC);
         let text = std::fs::read_to_string(&doc).unwrap();
-        *h.reading.lock().unwrap() = Some(Arc::new(move || {
+        // Written once the report is made, and read by the server's own look before the files are
+        // compared. Written before the report is read, that look could make it the newest state.
+        let looks = h.clone();
+        *h.reading.lock().unwrap() = None;
+        *h.made.lock().unwrap() = Some(Arc::new(move || {
             let k = n.fetch_add(1, SeqCst);
             std::fs::write(&doc, format!("{text}{}", "\n".repeat(k + 1))).unwrap();
+            looks.settle();
         }));
-        let (status, why) = ask(port, &token, "_", json!({})).unwrap_err();
+        let (status, why) = (ask(port, &token, "_", json!({})).map(|r| r.says)).unwrap_err();
         assert!(status == 503 && why["kind"] == "busy", "{why}");
         assert!(why["message"].as_str().unwrap().contains("twice"), "{why}");
         assert_eq!(made.load(SeqCst), 2);
