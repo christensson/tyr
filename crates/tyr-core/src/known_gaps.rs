@@ -17,7 +17,7 @@ use serde_saphyr::Spanned;
 use crate::Result;
 use crate::check::Coverage;
 use crate::diagnostic::{Code, Diagnostic, Severity, suggestion};
-use crate::graph::{ItemRef, World};
+use crate::graph::{ItemRef, Member, World};
 use crate::model::Model;
 
 mod conflict;
@@ -795,6 +795,28 @@ pub(crate) fn problems(w: &World, rules: &[Coverage]) -> Vec<Diagnostic> {
             diag(s.line, 1, Severity::Warning, code, item, s.message)
         })
         .collect()
+}
+
+/// Whether the finding `d` of the list is told where only some files are checked, those `within`
+/// says: one about an item only with that item's file, so that no check of a file fails for
+/// another one's. One that is gone or another project's is in none of them. What is wrong with an
+/// entry itself, or with the model, always.
+pub(crate) fn told_within(w: &World, d: &Diagnostic, within: impl Fn(&str) -> bool) -> bool {
+    let Member { project, graph } = w.own();
+    let entries = &project.model.known_gaps.entries;
+    // Of an entry whose rule is gone no item is named; its items may stand on its line.
+    if d.code != Code::StaleKnownGap || d.item.is_none() && entries.iter().any(|e| e.line == d.line)
+    {
+        return true;
+    }
+    let listed = (entries.iter().flat_map(|e| &e.items)).filter(|l| l.line == d.line);
+    listed.into_iter().any(|l| match &l.project {
+        Some(p) => w.index_of(p).is_none(),
+        None => (graph.by_id.get(&l.id)).is_some_and(|&i| {
+            let named = name(w, ItemRef::local(i));
+            d.item.as_ref().is_none_or(|n| *n == named) && within(&project.items[i].file)
+        }),
+    })
 }
 
 /// What `check --fix` takes out of the list: each item with its reason, `R-4 (bench comes in May)`,

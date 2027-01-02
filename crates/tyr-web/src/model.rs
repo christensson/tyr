@@ -138,7 +138,7 @@ pub fn filled(percent: f64, known: usize) -> (f64, bool) {
 pub fn bar(row: &Value, percent: f64) -> AnyView {
     let known = known_count(row);
     let (width, full) = filled(percent, known);
-    let whole = tyr_core::api::coverage::whole_percent(percent, known);
+    let whole = tyr_core::api::coverage::whole_percent(percent);
     view! {
         <div class="bar" title=format!("{whole} %")><div class="fill" class:full=full style=format!("width:{width}%")></div></div>
     }

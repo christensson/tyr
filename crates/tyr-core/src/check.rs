@@ -1163,7 +1163,9 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                         "project '{}' is not available ({}); {what} into it {} not checked \
                          (see `tyr projects`)",
                         x.id,
-                        w.problems[k].unwrap_or("not loaded"),
+                        w.problems[k]
+                            .and_then(|p| p.lines().next())
+                            .unwrap_or("not loaded"),
                         if n + r == 1 { "was" } else { "were" },
                     ),
                 ));
@@ -1565,9 +1567,9 @@ fn link_cycles(project: &Project, graph: &crate::graph::Graph, out: &mut Vec<Dia
                         let from = path.iter().position(|(k, _)| *k == e.other).unwrap_or(0);
                         let mut names: Vec<String> = path[from..]
                             .iter()
-                            .map(|(k, _)| crate::refs::name(project, &items[*k]))
+                            .map(|(k, _)| crate::graph::unique_name(project, graph, &items[*k]))
                             .collect();
-                        names.push(crate::refs::name(project, &items[e.other]));
+                        names.push(names[0].clone());
                         let it = &items[i];
                         let l = &it.links[e.link];
                         out.push(diag(
@@ -2109,37 +2111,86 @@ pub(crate) fn starts_with(block: &str, prefix: &str) -> bool {
     (plain(prefix).skip_while(|c| c.is_whitespace())).all(|c| block.next() == Some(c))
 }
 
-/// A block's sentences: it is split after `.`, `!` or `?` followed by a space or its end,
-/// but not after an abbreviation (`e.g.`, `i.e.`, `cf.`).
+/// A block's sentences: it is split after `.`, `!` or `?`, and what closes around it (emphasis,
+/// a bracket, a quote, a footnote's mark), followed by a space or its end, but not after an
+/// abbreviation (`e.g.`, `i.e.`, `cf.`). Where that is less sure, behind what closes and after a
+/// number or a file's name (`0.5.`, `a.yaml.`), only before a word that starts with no small
+/// letter: `shows "Stop." and`, `meets 4.1. and`.
 fn sentences(block: &str) -> Vec<&str> {
     const SHORT: [&str; 8] = [
         "cf.", "etc.", "approx.", "vs.", "no.", "fig.", "resp.", "incl.",
     ];
     let mut out = Vec::new();
     let mut start = 0;
-    let bytes = block.as_bytes();
     for (i, c) in block.char_indices() {
-        if !(matches!(c, '.' | '!' | '?') && bytes.get(i + 1).is_none_or(|n| *n == b' ')) {
+        if i < start || !matches!(c, '.' | '!' | '?') {
             continue;
         }
-        if c == '.' && bytes.get(i + 1).is_some() {
+        let end = i + 1 + closing(&block[i + 1..]);
+        if !block[end..].is_empty() && !block[end..].starts_with(' ') {
+            continue;
+        }
+        if c == '.' && end < block.len() {
             let word = block[..=i].rsplit(' ').next().unwrap_or_default();
-            let word = word.trim_start_matches(['(', '"', '\'']).to_lowercase();
-            if word[..word.len() - 1].contains('.') || SHORT.contains(&word.as_str()) {
+            let word = word.trim_start_matches(OPENING).to_lowercase();
+            if SHORT.contains(&word.as_str()) || is_abbreviation(&word) {
+                continue;
+            }
+            if word[..word.len() - 1].contains('.') && goes_on(&block[end..]) {
                 continue;
             }
         }
-        let s = block[start..=i].trim();
+        if end > i + 1 && goes_on(&block[end..]) {
+            continue;
+        }
+        let s = block[start..end].trim();
         if !s.is_empty() {
             out.push(s);
         }
-        start = i + 1;
+        start = end;
     }
     let s = block[start..].trim();
     if !s.is_empty() {
         out.push(s);
     }
     out
+}
+
+/// What may open around a word.
+const OPENING: [char; 11] = ['(', '[', '"', '\'', '*', '_', '`', '“', '‘', '«', '„'];
+
+/// How much of the start of `rest`, the text behind a sentence's mark, closes around it.
+fn closing(rest: &str) -> usize {
+    let mut at = 0;
+    loop {
+        let rest = &rest[at..];
+        at += match rest.chars().next() {
+            Some(c) if "*_)]\"'”’»“`".contains(c) => c.len_utf8(),
+            Some('[') if rest.starts_with("[^") => match rest.find([']', ' ']) {
+                Some(p) if rest[p..].starts_with(']') => p + 1,
+                _ => return at,
+            },
+            _ => return at,
+        };
+    }
+}
+
+/// Whether `word`, in small letters, is an abbreviation with dots, one or two letters before
+/// each: `e.g.`, `p.m.`, `ph.d.`. What stands before it without a space is no part of it.
+fn is_abbreviation(word: &str) -> bool {
+    let own = word
+        .rsplit(|c: char| !(c.is_alphanumeric() || c == '.'))
+        .next();
+    let parts: Vec<&str> = own.unwrap_or_default().split_terminator('.').collect();
+    let short =
+        |p: &&str| (1..=2).contains(&p.chars().count()) && p.chars().all(char::is_alphabetic);
+    parts.len() > 1 && parts.iter().all(|p| short(&p))
+}
+
+/// Whether the text behind a mark goes on with a small letter, as no sentence starts.
+fn goes_on(rest: &str) -> bool {
+    let next = rest.trim_start_matches(|c: char| c == ' ' || OPENING.contains(&c));
+    next.starts_with(char::is_lowercase)
 }
 
 /// A sentence's first words, to name it in a message.
@@ -3060,6 +3111,40 @@ mod tests {
                 "end"
             ]
         );
+        // Behind a number, a version or a file's name, and behind what closes around a sentence.
+        for first in [
+            "It shall hold below 0.5.",
+            "It shall meet v1.2.",
+            "It shall read a.yaml.",
+            "**It shall close.**",
+            "(It shall close now.)",
+            "It shall show \"closed.\"",
+            "It shall show “closed!”",
+            "It shall close.[^1]",
+            "**It shall close.**[^a][^b]",
+            "It shall wait...",
+        ] {
+            for next in [
+                "The pump shall stop.",
+                "**The** pump shall stop.",
+                "3 pumps shall stop.",
+            ] {
+                let text = format!("{first} {next}");
+                assert_eq!(sentences(&text).last(), Some(&next), "{text}");
+            }
+        }
+        // Not where the sentence goes on, nor after an abbreviation.
+        for one in [
+            "It shall meet 4.1. and shall log.",
+            "It shall show \"Stop.\" and shall log.",
+            "It shall run (at 0.5.) and shall log.",
+            "It shall log, e.g. Errors, (i.e. All), at 5 p.m. UTC, z.B. Fehler, Ph.D. Work.",
+            "It shall log (see fig. 3, etc.) and stop.",
+            "It shall log a.b at 1.5 s and 0.5.",
+            "It shall log.[^1 X",
+        ] {
+            assert_eq!(sentences(one), [one]);
+        }
         assert_eq!(
             sentence_start("one two three four five six seven"),
             "one two three four five six…"

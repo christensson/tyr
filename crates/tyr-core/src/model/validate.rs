@@ -429,6 +429,31 @@ fn value_display(
     })
 }
 
+/// Refuse an enum's value that no field can have, since a value is read without the spaces
+/// around it and an empty one is none (SW-MODEL-3), and one listed twice.
+fn check_values(values: &[String], what: &str) -> Result<()> {
+    for (i, v) in values.iter().enumerate() {
+        if v.trim().is_empty() {
+            bail!(
+                Model,
+                "{what}: values: '{v}' is empty, which counts as no value; leave it out"
+            );
+        }
+        if v.trim() != v {
+            bail!(
+                Model,
+                "{what}: values: '{v}' has a space at its start or end, which a field's value is \
+                 read without; write '{}'",
+                v.trim()
+            );
+        }
+        if values[..i].contains(v) {
+            bail!(Model, "{what}: values: '{v}' is listed twice");
+        }
+    }
+    Ok(())
+}
+
 /// Refuse an enum's `done:` that names no value, one the type lacks, or one twice.
 fn check_done(done: Option<&[String]>, values: &[String], what: &str) -> Result<()> {
     let Some(done) = done else { return Ok(()) };
@@ -525,6 +550,7 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
             if values.is_empty() {
                 bail!(Model, "{what}: an enum needs a non-empty 'values' list");
             }
+            check_values(&values, what)?;
             check_done(raw.done.as_deref(), &values, what)?;
             FieldKind::Enum(values)
         }

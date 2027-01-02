@@ -810,7 +810,12 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     case.lay_out(dir)?;
     let check = &commands(&case.args(), false)?[0].1;
-    let fix: Vec<String> = check.iter().cloned().chain(["--fix".into()]).collect();
+    let mut fix: Vec<String> = check.iter().cloned().chain(["--fix".into()]).collect();
+    // With paths it changes the list of known gaps only when that is one of them.
+    let list = tyr_core::known_gaps::FILE;
+    if check[1..].iter().any(|a| !a.starts_with('-')) && dir.join(list).is_file() {
+        fix.push(list.into());
+    }
     // Code and message, without the place: a fix that rewrites a tag moves lines.
     let others = |v: &Value| {
         let mut list: Vec<String> = (v["diagnostics"].as_array().into_iter().flatten())

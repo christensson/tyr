@@ -12,6 +12,22 @@ use crate::model::Model;
 /// How much of each file is searched.
 const MAX: usize = 1 << 20;
 
+/// The first opening tag of an item in `text`, in capitals too: once its file is read, that is
+/// an error.
+fn first_item(text: &[u8]) -> Option<usize> {
+    memchr::memchr_iter(b'<', text).find(|at| {
+        let rest = &text[at + 1..];
+        rest.starts_with(ITEM)
+            || (rest.get(..ITEM.len())).is_some_and(|name| name.eq_ignore_ascii_case(ITEM))
+                && matches!(
+                    rest.get(ITEM.len()),
+                    None | Some(b' ' | b'\t' | b'\r' | b'\n' | b'/' | b'>')
+                )
+    })
+}
+
+const ITEM: &[u8] = b"tyr-item";
+
 /// Why a file the scan does not read was searched: its type, a symbolic link on the way
 /// to it (the link's path), or a nested project whose model does not load (its directory
 /// and why).
@@ -29,7 +45,6 @@ enum Skipped {
 /// those.
 pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
     let exts = scanned_extensions(model);
-    let finder = memchr::memmem::Finder::new(b"<tyr-item");
     let found = Mutex::new(Vec::new());
     // The nested projects entered, with why their model does not load.
     let broken: std::sync::Arc<Mutex<Vec<(std::path::PathBuf, String)>>> = Default::default();
@@ -42,7 +57,7 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
         None => false,
     });
     let root = crate::store::canonical(&model.root).unwrap_or_else(|_| model.root.clone());
-    let (exts, finder, found_ref, broken, root) = (&exts, &finder, &found, &broken, &root);
+    let (exts, found_ref, broken, root) = (&exts, &found, &broken, &root);
     walk.build_parallel().run(|| {
         // One buffer per walk thread, reused for every file it reads.
         let mut buf = Vec::new();
@@ -72,12 +87,11 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
                         path,
                         path,
                         Skipped::Link(path.to_path_buf()),
-                        finder,
                         &mut buf,
                         &mut found,
                     );
                 } else if outside && crate::store::is_dir(path) {
-                    behind_link(model, path, finder, &mut buf, &mut found);
+                    behind_link(model, path, &mut buf, &mut found);
                 }
             } else if kind.is_file() && path != model.model_path {
                 match within(path) {
@@ -86,16 +100,10 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
                         if crate::model::MODEL_NAMES
                             .iter()
                             .any(|n| path.file_name() == Some(n.as_ref())) => {}
-                    Some(why) => search(model, path, path, why, finder, &mut buf, &mut found),
-                    None if !is_scanned(exts, path) => search(
-                        model,
-                        path,
-                        path,
-                        Skipped::Type,
-                        finder,
-                        &mut buf,
-                        &mut found,
-                    ),
+                    Some(why) => search(model, path, path, why, &mut buf, &mut found),
+                    None if !is_scanned(exts, path) => {
+                        search(model, path, path, Skipped::Type, &mut buf, &mut found)
+                    }
                     None => {}
                 }
             }
@@ -150,18 +158,14 @@ fn nested_model_error(dir: &Path) -> Option<String> {
     let file = (crate::model::MODEL_NAMES.iter())
         .map(|n| dir.join(n))
         .find(|f| crate::store::is_file(f))?;
-    Model::load(&file).err().map(|e| e.to_string())
+    // Its first line: what follows is the place in the file, drawn.
+    let why = Model::load(&file).err()?.to_string();
+    Some(why.lines().next().unwrap_or_default().to_string())
 }
 
 /// Search the files below the directory `link` points to (outside the root), walked as
 /// the scan walks, named by their path through the link.
-fn behind_link(
-    model: &Model,
-    link: &Path,
-    finder: &memchr::memmem::Finder,
-    buf: &mut Vec<u8>,
-    found: &mut Vec<Diagnostic>,
-) {
+fn behind_link(model: &Model, link: &Path, buf: &mut Vec<u8>, found: &mut Vec<Diagnostic>) {
     let Ok(target) = crate::store::canonical(link) else {
         return;
     };
@@ -179,7 +183,6 @@ fn behind_link(
                 e.path(),
                 &shown,
                 Skipped::Link(link.to_path_buf()),
-                finder,
                 buf,
                 found,
             );
@@ -194,14 +197,11 @@ fn search(
     path: &Path,
     shown: &Path,
     why: Skipped,
-    finder: &memchr::memmem::Finder,
     buf: &mut Vec<u8>,
     found: &mut Vec<Diagnostic>,
 ) {
     let d = match crate::store::read_head(path, MAX, buf) {
-        Ok(true) => finder
-            .find(buf)
-            .map(|at| diagnostic(model, shown, buf, at, &why)),
+        Ok(true) => first_item(buf).map(|at| diagnostic(model, shown, buf, at, &why)),
         Ok(false) => None,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         // Not searched: said, so that a gate in CI does not pass for it.
@@ -236,24 +236,27 @@ fn diagnostic(model: &Model, path: &Path, text: &[u8], at: usize, why: &Skipped)
     let line = memchr::memchr_iter(b'\n', &text[..start]).count() + 1;
     let col = String::from_utf8_lossy(&text[start..at]).chars().count() + 1;
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+    let tag = String::from_utf8_lossy(&text[at..at + 1 + ITEM.len()]);
     let message = match (why, model.file_type_for(path), ext) {
         (Skipped::Link(link), _, _) => format!(
-            "holds `<tyr-item` behind the symbolic link {}, which the scan does not follow: put the file itself in the project, or add the link to .tyrignore",
+            "holds `{tag}` behind the symbolic link {}, which the scan does not follow: put the file itself in the project, or add the link to .tyrignore",
             model.rel_path(link)
         ),
         (Skipped::Nested(dir, err), _, _) => format!(
-            "holds `<tyr-item` in {}, skipped as a nested project, but its model does not load ({err}): fix that model, or remove it to make the directory part of this project",
+            "holds `{tag}` in {}, skipped as a nested project, but its model does not load ({err}): fix that model, or remove it to make the directory part of this project",
             model.rel_path(dir)
         ),
         (Skipped::Type, ft, ext) => match (ft, ext) {
-        (Some(ft), _) => format!(
-            "holds `<tyr-item` but no item type lists file type '{}' in its files: add it to an item type's files in the model, or the file to .tyrignore",
-            ft.name
-        ),
-        (None, Some(ext)) => format!(
-            "holds `<tyr-item` but no file type reads .{ext} files: add .{ext} to a file type's extensions in the model, or the file to .tyrignore"
-        ),
-        (None, None) => "holds `<tyr-item` but no file type reads files without an extension: add the file to .tyrignore, or give it an extension a file type reads".to_string(),
+            (Some(ft), _) => format!(
+                "holds `{tag}` but no item type lists file type '{}' in its files: add it to an item type's files in the model, or the file to .tyrignore",
+                ft.name
+            ),
+            (None, Some(ext)) => format!(
+                "holds `{tag}` but no file type reads .{ext} files: add .{ext} to a file type's extensions in the model, or the file to .tyrignore"
+            ),
+            (None, None) => format!(
+                "holds `{tag}` but no file type reads files without an extension: add the file to .tyrignore, or give it an extension a file type reads"
+            ),
         },
     };
     Diagnostic {
@@ -285,7 +288,7 @@ mod tests {
 
     /// <tyr-item id="28cca33d-74fe-4f74-b1d8-bcd04adb7c7a" type="unittest">
     /// `check --unscanned` finds a tag in a file of an extension no file type has and in one
-    /// of a file type no item type lists, at its line and column, and leaves out scanned
+    /// of a file type no item type lists, at its line and column, in capitals too, and leaves out scanned
     /// files, binary files, a tag past the first MiB, hidden, `.gitignore`d and
     /// `.tyrignore`d paths, a nested project and the model file.
     /// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
@@ -308,6 +311,8 @@ mod tests {
         );
         write(root, "tests/x.c", format!("/* {ITEM} */").as_bytes());
         write(root, "notes", ITEM.as_bytes());
+        let capitals = "a <TYR-ITEMS> <TYR-ITEM.h> b\n<Tyr-Item type=\"req\">\n";
+        write(root, "z.txt", capitals.as_bytes());
         let mut binary = b"\x7fELF\0".to_vec();
         binary.extend_from_slice(ITEM.as_bytes());
         write(root, "bin/tool.o", &binary);
@@ -330,7 +335,12 @@ mod tests {
             .collect();
         assert_eq!(
             got,
-            [("notes", 1, 1), ("tests/x.c", 1, 4), ("tests/x.inc", 2, 8)]
+            [
+                ("notes", 1, 1),
+                ("tests/x.c", 1, 4),
+                ("tests/x.inc", 2, 8),
+                ("z.txt", 2, 1)
+            ]
         );
         assert!(found.iter().all(|d| d.code == Code::UnscannedTag
             && d.severity == Severity::Error
@@ -398,6 +408,8 @@ mod tests {
                 ("file-link.md", 1),
             ]
         );
+        // One line, whatever the parser said of the model.
+        assert!(found.iter().all(|d| !d.message.contains('\n')));
         assert!(
             found[0]
                 .message

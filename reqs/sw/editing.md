@@ -874,7 +874,7 @@ When `tyr set` changes the key of an item, or of many, by the key's own field or
 
 ### Derived fields are never written
 
-`set` and `create` shall refuse a value for a derived field, naming its template and every field to set instead (an item's own `key` and `name` fields too; only a document's derived field reads those as the document's path). `check` shall report a value written under a derived field's name as `written-derived-field` (an error), which `check --fix` removes, a derived value that cannot be computed as `derive-failed` (a warning), and two items sharing a derived unique value as `duplicate-unique-value`.
+`set` and `create` shall refuse a value for a derived field, naming its template and every field to set instead (an item's own `key` and `name` fields too; only a document's derived field reads those as the document's path). `check` shall report a value written under a derived field's name as `written-derived-field` (an error), which `check --fix` removes, as its help says, a derived value that cannot be computed as `derive-failed` (a warning), and two items sharing a derived unique value as `duplicate-unique-value`.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-17</tyr-field>

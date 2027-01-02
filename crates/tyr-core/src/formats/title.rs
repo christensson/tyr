@@ -448,8 +448,7 @@ fn escaped(t: &str, entity: fn(char) -> Option<&'static str>, in_words: bool) ->
                     continue;
                 };
                 // A tag of tyr's name is never written, not even in code.
-                let code = t[i..end].replace("<tyr-", "&lt;tyr-");
-                out.push_str(&code.replace("</tyr-", "&lt;/tyr-"));
+                out.push_str(&crate::parse::tags_as_text(&t[i..end]));
                 i = end;
                 continue;
             }

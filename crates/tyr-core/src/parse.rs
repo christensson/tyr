@@ -10,7 +10,9 @@ mod unknown;
 use std::ops::Range;
 
 pub use unknown::UnknownTag;
-pub(crate) use unknown::{may_hold_tags, swapped, tag_name_at, underscored, unknown_in_text};
+pub(crate) use unknown::{
+    may_hold_tags, swapped, tag_name_at, tags_as_text, unknown_in_text, written_otherwise,
+};
 
 use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};
@@ -422,7 +424,7 @@ fn next_tag(s: &str, from: usize, out: &mut Parsed) -> Option<Tag> {
             (false, start + 1)
         };
         let rest = &s[name_at..];
-        if !rest.starts_with("tyr") {
+        if !unknown::begins_as_tyrs(rest) {
             i = start + 1;
             continue;
         }
@@ -1352,6 +1354,91 @@ Some text with <b>html</b> and a < b.
         }
     }
 
+    /// <tyr-item id="44933250-5280-42b7-8c85-6ba1f96adaf8" type="unittest">
+    /// A tag of tyr's in capitals or mixed letters is reported with the right spelling and
+    /// read as text, each tag that a scanned file holds, alone in backticks and directly
+    /// after a word too; a pair is one finding. What only looks like one is text.
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tags_in_capitals_are_reported() {
+        for (name, tag) in TAGS {
+            let upper = name.to_uppercase();
+            let mixed = name.replacen("tyr-", "Tyr-", 1);
+            for written in [&upper, &mixed] {
+                let found = unknown("markdown", &format!("A word<{written} id=\"1\"/>\n"));
+                let said = format!(
+                    "6: `<{written}>` is no tag tyr knows: it is read as text; did you mean `<{name}>`?"
+                );
+                // Those of events files mean nothing in a scanned one.
+                let want: Vec<String> = tag.map(|_| said).into_iter().collect();
+                assert_eq!(found, want);
+            }
+        }
+        for (t, n) in [
+            ("<TYR-ITEM id=\"1\" type=\"t\">\nA\n</TYR-ITEM>", 1),
+            ("<TYR-ITEM id=\"1\" type=\"t\">\nA\n</tyr-item>", 1),
+            ("<tyr-item id=\"1\" type=\"t\">\nA\n</Tyr-Item>", 1),
+            ("</TYR-ITEM>", 1),
+            ("<TYR-LINK\n  type=\"a\"/>", 1),
+            ("<TYR-ITEM", 1),
+            ("`<TYR-LINK type=\"a\"/>`", 1),
+            ("```xml tyr\n<TYR-LINK type=\"a\"/>\n```", 1),
+            ("<TYR_ITEM type=\"t\">", 1),
+            ("<Tyr_Item type = 't'>", 1),
+            // An example, a placeholder, an address, a program's own name.
+            ("See `<TYR-ITEM id=\"1\">` here.", 0),
+            ("```xml\n<TYR-ITEM type=\"t\">\n</TYR-ITEM>\n```", 0),
+            ("&lt;TYR-ITEM>", 0),
+            (
+                "<TYR-HOME> <TYR-ITEMS> <TYR-ITME> <TYRITEM> <TYR-> <TYR ITEM>",
+                0,
+            ),
+            (
+                "<TYR-ITEM.h> <TYR-DOC/a.h> <TYR-LIST@example.org> <TYR-ITEM:x>",
+                0,
+            ),
+            (
+                "<TYR_ITEM> <TYR_LIST, 3> Vec<Tyr_Item> <Tyr_Item as Show>",
+                0,
+            ),
+            ("if x <TYR-REF) y; <TYR_REF = 3>; Vec<TYR_ITEM a=\"b\">", 0),
+            ("<Item> <DIV class=\"a\"> <TY-ITEM> <T> a<TYR b", 0),
+        ] {
+            for text in [format!("Text.\n\n{t}\n"), format!("Text.\r\n\r\n{t}")] {
+                assert_eq!(unknown("markdown", &text).len(), n, "{text:?}");
+                assert_eq!(p("markdown", &text).issues.len(), n, "{text:?}");
+            }
+        }
+        let comment = "// Uses Map<TYR_ITEM, V> and <TYR-KEY>.\n// <Tyr-Item type=\"t\">\n// T\n// </Tyr-Item>\nint a = b <TYR-ITEM >c;\n";
+        assert_eq!(unknown("cpp", comment).len(), 1);
+    }
+
+    /// <tyr-item id="c45ecf63-e527-4449-aa0a-8106661c9ff0" type="unittest">
+    /// What tyr writes of a text that quotes a tag of its own, in any letters, holds none:
+    /// its `<` is `&lt;`, and nothing else changes.
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn quoted_tags_are_written_as_text() {
+        for (t, want) in [
+            ("a <tyr-ref/> b </tyr-x>", "a &lt;tyr-ref/> b &lt;/tyr-x>"),
+            (
+                "<TYR-ITEM id=\"ä\">é</Tyr-Item>",
+                "&lt;TYR-ITEM id=\"ä\">é&lt;/Tyr-Item>",
+            ),
+            ("<tyr_item>", "&lt;tyr_item>"),
+            (
+                "<b>ö</b> <TYR-HOME> <tyr_other> <",
+                "<b>ö</b> <TYR-HOME> <tyr_other> <",
+            ),
+        ] {
+            assert_eq!(tags_as_text(t), want);
+            assert!(!may_hold_tags(want));
+            assert_eq!(may_hold_tags(t), t != want);
+        }
+    }
+
     /// <tyr-item id="c52c4298-dc3b-40d1-a160-f8336ca448a2" type="unittest">
     /// What is an example, code, an address or a placeholder of no name is no unknown tag, and
     /// neither are the tags of events files.
@@ -1413,6 +1500,9 @@ Some text with <b>html</b> and a < b.
             "</tyr-a>",
             "<tyr-a b=\"c\" ",
             "<tyr_item",
+            "<TYR-ITEM",
+            "<TYR-ITEM ",
+            "<TYR_ITEM a=",
             "<tyr-itme></tyr-item>",
             "<tyr-item></tyr-itme>",
             "<tyr-link/>x</tyr-lnik>",

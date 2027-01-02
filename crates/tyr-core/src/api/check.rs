@@ -470,7 +470,8 @@ impl Checked {
 
 /// What `check` reports in `scope` without fixing anything (also the TUI's Check):
 /// `strict` adds the wording checks, `require_externals` makes an unavailable external
-/// project an error. Problems of the model are kept whatever the scope. From the
+/// project an error. Problems of the model and of the list of known gaps itself are kept whatever
+/// the scope; what the list says of an item only with its file. From the
 /// snapshot's check, computed once ([`Checked`]), but for the conflicts in code ([`in_code`]).
 pub fn diagnostics(
     ws: &Workspace,
@@ -481,10 +482,15 @@ pub fn diagnostics(
     let snap = ws.snapshot();
     let model = &snap.project.model;
     let model_file = model.rel_path(&model.model_path);
+    let world = snap.world();
     let mut diagnostics: Vec<Diagnostic> = (snap.checked().get(snap, strict).iter())
         .filter(|d| {
-            // Of the list of known gaps, as of the model: it says what the check accepts.
-            scope.contains(&d.file) || d.file == model_file || d.file == crate::known_gaps::FILE
+            // Of the list of known gaps, as of the model, which say what the check accepts, but
+            // not what it says of items in other files.
+            scope.contains(&d.file)
+                || d.file == model_file
+                || d.file == crate::known_gaps::FILE
+                    && crate::known_gaps::told_within(&world, d, |file| scope.contains(file))
         })
         .cloned()
         .collect();

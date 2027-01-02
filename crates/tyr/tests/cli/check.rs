@@ -1647,3 +1647,150 @@ fn an_unknown_tag_fails_the_check_and_is_not_written() {
     let r = tyr(p, &["check"]);
     assert!(!r.stdout.contains("unknown-tag"), "{}", r.stdout);
 }
+
+/// <tyr-item id="29481679-ef81-4cee-85f5-d1c9cf984aeb" type="integrationtest">
+/// With paths `check` fails for the mistakes of these files, of the model and of the list of
+/// known gaps, and for an outdated entry of an item in these files, but for none of an item
+/// in another file, of one that is gone or of another project, which the check of the whole
+/// project and one of the list report.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// <tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"></tyr-link>
+/// </tyr-item>
+#[test]
+fn outdated_gaps_of_other_files_fail_no_check_of_a_file() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let id = |n: u32| format!("{n:08}-0000-4000-8000-000000000000");
+    let write = |file: &str, text: &str| std::fs::write(p.join(file), text).unwrap();
+    let model = concat!(
+        "files:\n  - {name: markdown, tags: hidden}\n",
+        "items:\n  - name: req\n  - name: test\n",
+        "links:\n  - {name: verifies, from: test, to: req, require_incoming: true}\n",
+    );
+    write("tyr-model.yaml", model);
+    let item = |n: u32, ty: &str, more: &str| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"{ty}\">\n### I{n}\n{more}</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let verifies = |n: u32| format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(n));
+    write("a.md", &item(1, "req", ""));
+    write("b.md", &item(2, "req", ""));
+    write(
+        "t.md",
+        &(item(3, "test", &verifies(1)) + &item(4, "test", &verifies(2))),
+    );
+    let gaps = |missing: &str, items: &[String]| {
+        let items: String = items.iter().map(|i| format!("      - {i}\n")).collect();
+        format!("  - missing: {missing}\n    reason: Later.\n    items:\n{items}")
+    };
+    let closed = "incoming verifies from test";
+    // The lines of the list that a check of `args` names, and whether it passes.
+    let told = |args: &[&str]| {
+        let all = [&["check", "--strict", "--format", "json"], args].concat();
+        let r = tyr(p, &all);
+        let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        let lines: Vec<u64> = (v["diagnostics"].as_array().unwrap().iter())
+            .filter(|d| d["file"] == "tyr-known-gaps.yaml")
+            .map(|d| d["line"].as_u64().unwrap())
+            .collect();
+        (lines, r.code == 0)
+    };
+    write(
+        "tyr-known-gaps.yaml",
+        &format!("gaps:\n{}", gaps(closed, &[id(1), id(9)])),
+    );
+    assert_eq!(told(&[]), (vec![5, 6], false));
+    assert_eq!(told(&["b.md"]), (vec![], true));
+    assert_eq!(told(&["b.md", "t.md"]), (vec![], true));
+    assert_eq!(told(&["a.md"]), (vec![5], false));
+    assert_eq!(told(&["tyr-known-gaps.yaml", "b.md"]), (vec![5, 6], false));
+    // What is wrong with an entry itself: its rule, its project; and with the whole list.
+    let other = format!("demo/none:{}", id(1));
+    let list = gaps("incoming checks from test", &[id(1)]) + &gaps(closed, &[other]);
+    write("tyr-known-gaps.yaml", &format!("gaps:\n{list}"));
+    assert_eq!(told(&["b.md"]), (vec![2, 9], false));
+    write("tyr-known-gaps.yaml", "gaps:\n  - missing: nothing\n");
+    assert!(!told(&["b.md"]).1);
+    std::fs::remove_file(p.join("tyr-known-gaps.yaml")).unwrap();
+    assert_eq!(told(&["b.md"]), (vec![], true));
+    // The model's own: another project that is not there, in one line though its model is broken.
+    std::fs::create_dir(p.join("part")).unwrap();
+    write("part/tyr-model.yaml", "items:\n  - name: [\n  x: {\n");
+    write(
+        "tyr-model.yaml",
+        &format!("id: demo/top\nexternals:\n  - {{id: demo/part, path: part}}\n{model}"),
+    );
+    let r = tyr(p, &["check", "--strict", "b.md"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "{}", r.stdout);
+    assert!(lines[0].contains("warning[external-unavailable]: project 'demo/part'"));
+    assert!(lines[0].ends_with("(see `tyr projects`)"), "{}", lines[0]);
+}
+
+/// <tyr-item id="9e60fba0-54de-4643-8222-261276d6af9d" type="integrationtest">
+/// A requirement whose tags are in capitals fails `check`, which names the right spelling,
+/// and `coverage --strict`, and is no requirement; `--unscanned` finds one in a file that is
+/// not read. A table in a comment that shows such a title holds no tag after `--fix`.
+/// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+/// <tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"></tyr-link>
+/// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_requirement_in_capitals_is_not_overlooked() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let write = |file: &str, text: &str| std::fs::write(p.join(file), text).unwrap();
+    write(
+        "tyr-model.yaml",
+        concat!(
+            "files:\n  - {name: markdown, tags: hidden}\n",
+            "items:\n  - name: req\n  - name: test\n    files: [markdown, rust]\n",
+            "links:\n  - {name: verifies, from: test, to: req, require_incoming: true}\n",
+        ),
+    );
+    let good = "<tyr-item id=\"00000001-0000-4000-8000-000000000000\" type=\"req\">\n### The `<TYR-ITEM>` tag, &lt;Tyr-Link>\n</tyr-item>\n";
+    let test = concat!(
+        "/// <tyr-item id=\"00000002-0000-4000-8000-000000000000\" type=\"test\">\n/// Reads it.\n",
+        "/// <tyr-link type=\"verifies\" target=\"00000001-0000-4000-8000-000000000000\"></tyr-link>\n",
+        "/// </tyr-item>\n#[test]\nfn reads() {}\n\n",
+        "/// <tyr-table columns=\"title\">\n/// <tyr-query q='type == \"req\"'></tyr-query>\n/// </tyr-table>\n",
+        "/// See <tyr-ref target=\"00000001-0000-4000-8000-000000000000\" show=\"key-title\"></tyr-ref>.\nfn table() {}\n",
+    );
+    write("r.md", good);
+    write("t.rs", test);
+    let fixed = tyr(p, &["check", "--fix"]);
+    assert_eq!(fixed.code, 0, "{}", fixed.stdout);
+    let written = std::fs::read_to_string(p.join("t.rs")).unwrap();
+    assert!(written.contains("&lt;TYR-ITEM>"), "{written}");
+    let strict = tyr(p, &["check", "--strict"]);
+    assert_eq!(strict.code, 0, "{}{written}", strict.stdout);
+
+    let id = "00000003-0000-4000-8000-000000000000";
+    write(
+        "r.md",
+        &format!("{good}\n<TYR-ITEM id=\"{id}\" type=\"req\">\n### Lost\n</TYR-ITEM>\n"),
+    );
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("r.md:5:1: error[unknown-tag]: `<TYR-ITEM>` is no tag tyr knows: it is read as text; did you mean `<tyr-item>`?\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("failed: 2 items"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["coverage", "--strict"]).code, 1);
+    // A file that is not read.
+    write("r.md", good);
+    write("notes.txt", "<Tyr-Item type=\"req\">\n");
+    assert_eq!(tyr(p, &["check"]).code, 0);
+    let r = tyr(p, &["check", "--unscanned"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("notes.txt:1:1: error[unscanned-tag]: holds `<Tyr-Item` but no file type reads .txt files"),
+        "{}",
+        r.stdout
+    );
+}

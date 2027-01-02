@@ -8,7 +8,7 @@ pub const TAGS: [&str; 2] = ["<tyr-", "</tyr-"];
 
 /// Whether `text` holds a tag of tyr's, or the start of one.
 pub fn holds_tag(text: &str) -> bool {
-    TAGS.iter().any(|t| text.contains(t))
+    crate::parse::may_hold_tags(text)
 }
 
 /// `md` with no tag of tyr's in it, showing the same: a code block that quotes one is written as
@@ -123,8 +123,7 @@ fn spans(line: &str) -> String {
 }
 
 fn no_start(text: &str) -> String {
-    text.replace(TAGS[0], "&lt;tyr-")
-        .replace(TAGS[1], "&lt;/tyr-")
+    crate::parse::tags_as_text(text)
 }
 
 /// A span's text where Markdown is read: nothing in it formats. In a table `\|` is a `|`.

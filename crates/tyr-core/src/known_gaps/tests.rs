@@ -1024,7 +1024,17 @@ fn every_reader_agrees() {
     d.list(&[entry("incoming verifies from test", "Later.", &[1])]);
     assert_eq!(cov(&["verifies"], &[], false).rules[0].percent, Some(99.9));
     // The text says 99 for what is left, whatever it rounds to.
-    assert_eq!(coverage::whole_percent(99.9, 1), "99");
-    assert_eq!(coverage::whole_percent(98.6, 1), "99");
-    assert_eq!(coverage::whole_percent(99.9, 0), "100");
+    assert_eq!(coverage::whole_percent(99.9), "99");
+    assert_eq!(coverage::whole_percent(98.6), "99");
+    assert_eq!(coverage::whole_percent(100.0), "100");
+    // So it is for one that is no known gap, and all of them are 100.
+    d.list(&[]);
+    let rule = |tests: &str| {
+        d.write("p/more.md", tests);
+        let found = cov(&["verifies"], &[], false);
+        (found.rules[0].percent, found.rules[0].whole_percent())
+    };
+    assert_eq!(rule(&tests), (Some(99.9), Some("99".into())));
+    let all = tests + &item(6001, "test", &link("verifies", 1));
+    assert_eq!(rule(&all), (Some(100.0), Some("100".into())));
 }

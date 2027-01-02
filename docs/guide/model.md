@@ -54,7 +54,7 @@ files:
 field_types:
   - name: asil
     type: enum
-    values: [QM, A, B, C, D]
+    values: [QM, A, B, C, D]     # no empty one, none twice, no space around one
   - name: status
     type: enum
     values: [draft, in_review, approved]

@@ -87,7 +87,8 @@ example, close the item in the same block.
 
 A tag that starts with `tyr-` and is none of tyr's is read as text, so the item, link or field
 in it is not there: `tyr check` gives an `unknown-tag` error, for `<tyr-lnik>` with the tag that
-was probably meant, for `<tyr-comment>` saying that a newer tyr may have written it. Put an
+was probably meant, for `<tyr-comment>` saying that a newer tyr may have written it. So is one of
+tyr's tags in capitals (`<TYR-ITEM …>`) or with `_` for `-`: the names are written in small letters. Put an
 example of a tag in backticks within a line, or in a code block; alone on its line, a tag in
 backticks is read ([How tyr writes tags](#how-tyr-writes-tags)).
 

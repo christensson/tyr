@@ -199,6 +199,39 @@ mod tests {
         assert_eq!(m.display.words, ["ASIL", "EU"]);
     }
 
+    /// <tyr-item id="032ae9ac-36cf-40d5-b354-33cd92a936c7" type="unittest">
+    /// The model refuses an enum value that is empty or has a space at its start or end,
+    /// which no field can have, and one listed twice, saying what to write; spaces within a
+    /// value and values that differ in letter case stay.
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn enum_values_no_field_can_have() {
+        let err = |text: &str| load(text).unwrap_err().to_string();
+        for (values, why) in [
+            (
+                "a, \" b\"",
+                "values: ' b' has a space at its start or end, which a field's value is read without; write 'b'",
+            ),
+            ("\"a\\t\"", "write 'a'"),
+            (
+                "a, \"\"",
+                "values: '' is empty, which counts as no value; leave it out",
+            ),
+            ("\"  \"", "values: '  ' is empty"),
+            ("a, b, a", "values: 'a' is listed twice"),
+        ] {
+            let e = err(&format!(
+                "field_types:\n  - {{name: s, type: enum, values: [{values}]}}\nitems:\n  - name: a\n"
+            ));
+            assert!(e.contains("field_types 's': ") && e.contains(why), "{e}");
+        }
+        // Spaces within one and other letters are values of their own.
+        assert!(
+            load("field_types:\n  - {name: s, type: enum, values: [a b, a, A]}\nitems:\n  - name: a\n").is_ok()
+        );
+    }
+
     /// <tyr-item id="7f2b4d8e-1c6a-4e9b-b3d5-8a1e6c4f9b22" type="unittest">
     /// The model refuses an unknown style, a word with a separator, `display` or `labels`
     /// on a type without fixed values, a label for no value, one word spelled twice, and

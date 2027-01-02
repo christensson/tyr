@@ -1,5 +1,5 @@
-//! Tags whose name starts with `tyr-` that tyr does not know: misspelt, or written for a
-//! newer tyr. They are read as text and reported, so that no item, link or field is left
+//! Tags whose name starts with `tyr-` that tyr does not know: misspelt, in capitals, or written
+//! for a newer tyr. They are read as text and reported, so that no item, link or field is left
 //! out without a word.
 
 use std::collections::HashMap;
@@ -25,27 +25,69 @@ pub struct UnknownTag {
 /// Whether `text` may hold a tag of tyr's, known or not: most files hold none, and are not
 /// parsed.
 pub(crate) fn may_hold_tags(text: &str) -> bool {
+    tag_starts(text).next().is_some()
+}
+
+/// Where `text` has the `<` of what starts as a tag of tyr's, known or not.
+fn tag_starts(text: &str) -> impl Iterator<Item = usize> {
     let b = text.as_bytes();
-    memchr::memmem::find_iter(b, "tyr").any(|at| {
-        let opened = match at.checked_sub(1).map(|i| b[i]) {
-            Some(b'<') => true,
-            Some(b'/') => at >= 2 && b[at - 2] == b'<',
-            _ => false,
-        };
-        opened && (b.get(at + 3) == Some(&b'-') || underscored(&text[at..]).is_some())
+    memchr::memchr_iter(b'<', b).filter(|at| {
+        // Every file is looked through: most other tags end here.
+        if !matches!(b.get(at + 1), Some(b't' | b'T' | b'/')) {
+            return false;
+        }
+        let rest = &text[at + 1..];
+        let rest = rest.strip_prefix('/').unwrap_or(rest);
+        rest.starts_with("tyr-") || written_otherwise(rest).is_some()
     })
 }
 
+/// `text` without a tag of tyr's, known or not, showing the same where `&lt;` is read: what tyr
+/// writes of a text that quotes one.
+pub(crate) fn tags_as_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut done = 0;
+    for at in tag_starts(text) {
+        out.push_str(&text[done..at]);
+        out.push_str("&lt;");
+        done = at + 1;
+    }
+    out + &text[done..]
+}
+
+/// Whether the name at the start of `rest` begins as tyr's do, in any letters.
+pub(super) fn begins_as_tyrs(rest: &str) -> bool {
+    (rest.as_bytes().get(..3)).is_some_and(|b| b.eq_ignore_ascii_case(b"tyr"))
+}
+
 /// The tag of tyr's that `rest`, the text from a name on, writes with an underscore
-/// (`tyr_item`): the only names with one that are tyr's, since `<tyr_core::Item>` in a
-/// comment is code.
-pub(crate) fn underscored(rest: &str) -> Option<&'static str> {
-    let name = &rest[..name_len(rest)];
-    if !name.starts_with("tyr_") {
+/// (`tyr_item`) or in capitals (`TYR-ITEM`, `Tyr-Item`): one of tyr's names but for that, since
+/// `<tyr_core::Item>` in a comment is code and `<TYR-HOME>` a placeholder. In capitals only a
+/// tag that is read in a scanned file, with what may follow its name, and with an underscore
+/// too (`<TYR_ITEM type="req">`) only before an attribute: a program may have such a name.
+pub(crate) fn written_otherwise(rest: &str) -> Option<&'static str> {
+    if !begins_as_tyrs(rest) {
         return None;
     }
-    let meant = name.replace('_', "-");
-    TAGS.iter().map(|(n, _)| *n).find(|n| *n == meant)
+    let (name, after) = rest.split_at(name_len(rest));
+    let underscore = name.contains('_');
+    let meant = name.to_ascii_lowercase().replace('_', "-");
+    let (known, tag) = TAGS.iter().find(|(n, _)| *n == meant)?;
+    let told = match name.bytes().any(|c| c.is_ascii_uppercase()) {
+        false => name.starts_with("tyr_"),
+        true if underscore => tag.is_some() && attribute_follows(after),
+        true => tag.is_some() && after.chars().next().is_none_or(ends_name),
+    };
+    told.then_some(known)
+}
+
+/// Whether `after`, the text behind a name, goes on with an attribute, `name="`.
+fn attribute_follows(after: &str) -> bool {
+    let attribute = after.trim_start();
+    let value = attribute[name_len(attribute)..].trim_start();
+    attribute.len() < after.len()
+        && name_len(attribute) > 0
+        && (value.strip_prefix('=')).is_some_and(|v| v.trim_start().starts_with(['"', '\'']))
 }
 
 /// How long the name at the start of `rest` is: letters, digits, `-` and `_`.
@@ -76,7 +118,7 @@ pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
         Some(rest) => (true, rest),
         None => (false, rest),
     };
-    if !rest.starts_with("tyr") {
+    if !begins_as_tyrs(rest) {
         return None;
     }
     let name = &rest[..name_len(rest)];
@@ -99,9 +141,9 @@ pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
         // `<tyr->`, `<tyr-…>` and `<tyr-1>` name nothing.
         Some(own) if !own.contains(char::is_alphabetic) => return None,
         Some(_) => known.or_else(|| near(name)),
-        // Directly after a word it is code: `Vec<tyr_item>`.
-        None if s[..start].ends_with(char::is_alphanumeric) => return None,
-        None => Some(underscored(rest)?),
+        // With an underscore it is code directly after a word: `Vec<tyr_item>`.
+        None if name.contains('_') && s[..start].ends_with(char::is_alphanumeric) => return None,
+        None => Some(written_otherwise(rest)?),
     };
     let after = s.len() - after.len();
     let (self_closing, end) = match parse_tag_rest(s, after, closing) {

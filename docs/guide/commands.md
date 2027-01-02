@@ -249,7 +249,11 @@ Diagnostics are `file:line:col: error[code]: KEY: message`; the [diagnostics
 reference](../diagnostics.md) explains each code. With suspect links, a last line names the
 `tyr trace KEY --down` command that lists the items further down. When the project, or the
 PATHs given, hold no item, a `no-items` warning says so, so that `--strict` fails rather
-than passing over nothing. With PATHs, only problems there are reported (and fixed). While a
+than passing over nothing. With PATHs, only problems there are reported (and fixed),
+and besides them those of the model and the mistakes in the list of [known
+gaps](model.md#a-rule-that-starts-softly), which decide what those files must hold. An outdated
+entry of that list (`stale-known-gap`) is reported only for an item in the PATHs: the check of the
+whole project tells the others. While a
 git merge waits for its commit, and as long as one is the last commit, a line on standard error
 names the items of which it [did not keep](review-and-history.md#after-a-merge) what a branch
 changed, and others those it has agreed with a text that no branch had agreed, and the reviews of items
@@ -271,6 +275,8 @@ files that hold items and in no other.
 - reviewed links' fingerprints of an older form that still match in the current form
   (`old-fingerprint`);
 - with `plain_keys: fix`, keys typed as plain text, as references;
+- a value written under the name of a [derived field](model.md#derived-fields): it is removed, since
+  tyr computes the field and ignores what is written there (`written-derived-field`);
 - the list of [known gaps](model.md#a-rule-that-starts-softly): the lines whose gap is closed go
   (`stale-known-gap`). It never adds one.
 
@@ -292,7 +298,9 @@ tags with code between them anew is left out, with such a note ([in source files
   `required_paragraphs` and, with `one_requirement`, only one sentence holding a required
   word (the required paragraphs, and a list right after one ending in `:`, left out). Code,
   in a block or within a line, HTML comments and text inside alerts such as `> [!NOTE]` do not
-  count: a `shall` that stands only there is reported as missing.
+  count: a `shall` that stands only there is reported as missing. A sentence ends at `.`, `!` or `?`,
+  also inside closing emphasis, brackets or quotes and after a number (`below 0.5. The pump shall …`);
+  not after an abbreviation (`e.g.`), nor, where it is less sure, before a small letter.
 
 Check in the [terminal UI](terminal-ui.md#check) and the [web UI](web-ui.md#check) lists what
 `--strict` reports beyond `tyr check` in a group of its own, **Only with --strict**. Without
@@ -314,7 +322,7 @@ The other options:
   so a copy that is not the `version` the model names of it
   ([which version of it](several-projects.md#which-version-of-it)).
 - `--unscanned` also searches the files the scan skips and reports each that holds
-  `<tyr-item` as an `unscanned-tag` error, for CI. These are files with an extension no item
+  `<tyr-item` (in capitals too) as an `unscanned-tag` error, for CI. These are files with an extension no item
   type's file type reads, a symbolic link to a file or directory outside the project (not to
   one holding it), and a nested project whose model does not load. Hidden or ignored paths
   and binary files are not searched, and only a file's first MiB is.
@@ -326,7 +334,8 @@ The other options:
 ### `tyr coverage`
 
 Each `require_*` rule reads as a sentence (`Every sw_req needs a refines link to sys_req`)
-with its covered and total items. In place of a count it can say:
+with its covered and total items, and their share, which is never rounded up to 100 %: with 1999 of
+2000 it is 99 %. In place of a count it can say:
 
 - `none written yet`: the rule has no items (no `percent` in JSON);
 - `no item needs it`: its `except` excuses them all;

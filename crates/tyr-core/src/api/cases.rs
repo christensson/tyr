@@ -627,6 +627,11 @@ fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
     let others = |fix: bool| {
         let mut check = check.clone();
         check.fix = fix;
+        // With paths it changes the list of known gaps only when that is one of them.
+        let list = crate::known_gaps::FILE;
+        if fix && !check.paths.is_empty() && copy.join(list).is_file() {
+            check.paths.push(list.into());
+        }
         let access = if fix {
             Access::ReadWrite
         } else {

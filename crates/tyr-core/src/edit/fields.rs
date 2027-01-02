@@ -821,7 +821,11 @@ pub(super) fn field_edit(
     // A value that would not read back as text in a node goes in its value attribute; a
     // link such as `title <https://…>` reads back as it is.
     let node_tag = |v: &str| {
-        if v.contains('&') || v.contains("</") || v.contains("<tyr") {
+        if v.contains('&')
+            || v.contains("</")
+            || v.contains("<tyr")
+            || crate::parse::may_hold_tags(v)
+        {
             format!(
                 "<tyr-field name=\"{}\" value=\"{}\"/>",
                 escape_attr(name),
@@ -911,6 +915,9 @@ pub(super) fn field_edit(
 pub fn long_value_problem(value: &str, markdown: bool) -> Option<String> {
     if value.contains("<tyr-") || value.contains("</tyr-") {
         return Some("the value holds `<tyr-`, which would be read as a tag".into());
+    }
+    if let Some(message) = crate::parse::unknown_in_text(value) {
+        return Some(format!("in the value {message}"));
     }
     let fence = |l: &str| -> Option<(char, usize, String)> {
         let t = l.trim_start();

@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: 3 problems:\n- field_types 'status': values: ' approved' has a space at its start or end, which a field's value is read without; write 'approved'\n- field_types 'colour': values: '' is empty, which counts as no value; leave it out\n- field_types 'side': values: 'left' is listed twice"
+  }
+}

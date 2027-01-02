@@ -2904,6 +2904,26 @@ Malfunction it reveals: a model with a mistake loaded anyway, so that a check pa
 ```
 
 ```xml tyr
+<tyr-item id="77ae9659-a2dc-4d90-874a-155070738d69" type="case">
+```
+
+### An enum value that no field can have
+
+Fault: The type `status` has the value ` approved` with a space before it, `colour` an empty one, and `side` lists `left` twice.
+
+Near miss: The type `level` has a value with a space within it, and two that differ in the letter case alone.
+
+Expected: The project does not open: the error names the three values, each with its type.
+
+Malfunction it reveals: A value of the model that no item can have, so that a rule or an exception written for it never holds.
+
+```xml tyr
+<tyr-field name="case">invalid-enum-value</tyr-field>
+<tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f062502b-6a94-4751-a575-589b08654ec4" type="case">
 ```
 
@@ -3184,6 +3204,27 @@ Malfunction it reveals: A cycle missed or reported twice, a chain without a cycl
 ```xml tyr
 <tyr-field name="case">link-cycle</tyr-field>
 <tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="40c52aee-5b81-4b0c-9da7-40bd37915dd4" type="case">
+```
+
+### A cycle of two items with one key
+
+Fault: Two items have the key `R-1` and refine each other.
+
+Near miss: `R-3` and `R-4`, with keys of their own, refine each other too.
+
+Expected: A `duplicate-unique-value` error, and two `link-cycle` warnings: the one of the items with a shared key names them by short id, the other reads `R-3 → R-4 → R-3`.
+
+Malfunction it reveals: A cycle told as `R-1 → R-1 → R-1`, which finds no item.
+
+```xml tyr
+<tyr-field name="case">link-cycle-shared-key</tyr-field>
+<tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
 </tyr-item>
 ```
 
@@ -5097,6 +5138,26 @@ Malfunction it reveals: A wording rule not applied, applied to a type that does 
 ```
 
 ```xml tyr
+<tyr-item id="4defe6ac-3297-464b-ab2d-78117866f638" type="case">
+```
+
+### A second requirement behind a number or a closing mark
+
+Fault: `R-1` to `R-5` each hold two sentences with `shall`, the first ending after a number, in emphasis, in a bracket, in a quote and before the mark of a footnote.
+
+Near miss: `R-6` and `R-7` go on with a small letter behind `4.1.` and `"Stop."`, with an abbreviation before a capital; `R-8` has more sentences, one of them with `shall`.
+
+Expected: One `several-requirements` error on each of `R-1` to `R-5`, none on the others.
+
+Malfunction it reveals: Two requirements in one item that pass as one, so that a test of the first covers the second.
+
+```xml tyr
+<tyr-field name="case">wording-sentence-ends</tyr-field>
+<tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="5b362744-6bc9-4ef5-b654-506f8586d156" type="case">
 ```
 
@@ -5406,6 +5467,27 @@ Malfunction it reveals: a requirement that was not read, missed because the chec
 <tyr-field name="case">unknown-tag-item</tyr-field>
 <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
 <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="324075ef-6adb-42a4-9ef8-6fcdce823417" type="case">
+```
+
+### A requirement in capitals is not missed by coverage
+
+Fault: The tags of `R-2`, which no test verifies, are written `TYR-ITEM`, and the link of the test to it `Tyr-Link`.
+
+Near miss: HTML in capitals, the placeholder `<TYR-HOME>`, and `<TYR-ITEM>` in a code span within a line and in a code block.
+
+Expected: One `unknown-tag` error at the opening tag of `R-2`, naming `<tyr-item>`, and one at the link, naming `<tyr-link>`; coverage counts one requirement and says that two places could not be read.
+
+Malfunction it reveals: a requirement that looks right to its writer and was not read, missed because the check passes and coverage is complete.
+
+```xml tyr
+<tyr-field name="case">unknown-tag-letter-case</tyr-field>
+<tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
+<tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"/>
 </tyr-item>
 ```
 
@@ -6048,6 +6130,27 @@ Malfunction it reveals: A closed gap left on the list, so that the same gap open
 
 ```xml tyr
 <tyr-field name="case">known-gaps-stale</tyr-field>
+<tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e21e43e7-b97a-4bda-8031-a112301a99d1" type="case">
+```
+
+### An outdated known gap of another file, with a path
+
+Fault: With the path `b.md`: its `R-2` has its test now and is still on the list, and no rule asks for `checks`.
+
+Near miss: `R-1` in `a.md` has its test now too, `R-4` is gone, and `R-3` in `b.md` still lacks its test.
+
+Expected: A `stale-known-gap` warning for `R-2` and one for the entry of the unknown rule, none for `R-1` and `R-4`; `R-3` stays a known gap. With `--strict` the check fails for these two.
+
+Malfunction it reveals: A check of one file that fails for what is outdated about another, or that passes over an outdated entry of its own file or a mistake in the list.
+
+```xml tyr
+<tyr-field name="case">known-gaps-stale-path</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
 <tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
 </tyr-item>
 ```

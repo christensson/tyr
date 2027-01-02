@@ -1796,10 +1796,8 @@ pub(crate) fn table_lines(w: &World, l: &RefList, of: &Columns, rows: &[Row]) ->
     }
     // A tag in a value (a title quoting `<tyr-ref>`) is text, not a tag, in a comment too.
     for v in cells.iter_mut().flatten() {
-        if v.contains("<tyr-") || v.contains("</tyr-") {
-            *v = v
-                .replace("<tyr-", "&lt;tyr-")
-                .replace("</tyr-", "&lt;/tyr-");
+        if crate::parse::may_hold_tags(v) {
+            *v = crate::parse::tags_as_text(v);
         }
     }
     let lines = grid(headings, &cells, false);

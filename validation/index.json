@@ -1713,6 +1713,15 @@
       ]
     },
     {
+      "case": "invalid-enum-value",
+      "hash": "104426632f096481",
+      "id": "77ae9659-a2dc-4d90-874a-155070738d69",
+      "title": "An enum value that no field can have",
+      "verifies": [
+        "SW-MODEL-4"
+      ]
+    },
+    {
       "case": "invalid-exception",
       "hash": "369182e826da6cc1",
       "id": "3368fe2f-ddb4-4d02-9d28-31a920aa71dc",
@@ -1973,6 +1982,16 @@
       ]
     },
     {
+      "case": "known-gaps-stale-path",
+      "hash": "6c19fe6feb80bcdb",
+      "id": "e21e43e7-b97a-4bda-8031-a112301a99d1",
+      "title": "An outdated known gap of another file, with a path",
+      "verifies": [
+        "SW-CHECK-1",
+        "SW-CHECK-40"
+      ]
+    },
+    {
       "case": "known-gaps-strict",
       "hash": "ab05c54ab8959a37",
       "id": "8197e180-8eb8-4273-92ed-bc0bcbcbff47",
@@ -2036,6 +2055,16 @@
       "title": "A cycle of typed links is warned once, untyped links not at all",
       "verifies": [
         "SW-CHECK-20"
+      ]
+    },
+    {
+      "case": "link-cycle-shared-key",
+      "hash": "b7554a4aa546c09a",
+      "id": "40c52aee-5b81-4b0c-9da7-40bd37915dd4",
+      "title": "A cycle of two items with one key",
+      "verifies": [
+        "SW-CHECK-20",
+        "SW-CHECK-18"
       ]
     },
     {
@@ -3133,6 +3162,16 @@
       ]
     },
     {
+      "case": "unknown-tag-letter-case",
+      "hash": "23968250c53015c2",
+      "id": "324075ef-6adb-42a4-9ef8-6fcdce823417",
+      "title": "A requirement in capitals is not missed by coverage",
+      "verifies": [
+        "SW-PARSE-2",
+        "SW-CHECK-44"
+      ]
+    },
+    {
       "case": "unreadable-ignore-line",
       "hash": "36a6c24e10e676da",
       "id": "757d7707-1ae1-46f5-b225-8135f58aae7c",
@@ -3200,6 +3239,15 @@
       "verifies": [
         "SW-CHECK-19",
         "SW-CHECK-7"
+      ]
+    },
+    {
+      "case": "wording-sentence-ends",
+      "hash": "10d4e124bc58bbb5",
+      "id": "4defe6ac-3297-464b-ab2d-78117866f638",
+      "title": "A second requirement behind a number or a closing mark",
+      "verifies": [
+        "SW-CHECK-19"
       ]
     },
     {
@@ -3515,6 +3563,7 @@
         "file-type-not-allowed",
         "invalid-field-value",
         "invalid-id",
+        "known-gaps-stale-path",
         "link-not-allowed",
         "missing-field",
         "missing-id",
@@ -3530,7 +3579,7 @@
         "unknown-item-type",
         "unknown-link-type"
       ],
-      "hash": "9e34d6ef6fd7e26e",
+      "hash": "0fa61204a89a3de0",
       "id": "4501c9cd-14c4-4059-952f-e9c84516d537",
       "key": "SW-CHECK-1",
       "title": "Validation",
@@ -3567,7 +3616,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "6a21acbb7c9c8349",
+      "hash": "9843d938e290b1d2",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
@@ -3713,9 +3762,10 @@
     {
       "cases": [
         "wording",
-        "wording-code"
+        "wording-code",
+        "wording-sentence-ends"
       ],
-      "hash": "43f5e2be5526bece",
+      "hash": "9e4ebbec40472c2a",
       "id": "693c78c2-335f-498c-b2c8-ce229464651c",
       "key": "SW-CHECK-19",
       "title": "Wording rules per item type",
@@ -3797,6 +3847,7 @@
         "duplicate-id-copied",
         "duplicate-link",
         "duplicate-unique-value",
+        "link-cycle-shared-key",
         "missing-id",
         "nested-item",
         "unknown-tag",
@@ -3813,9 +3864,10 @@
     {
       "cases": [
         "coverage-link-cycle",
-        "link-cycle"
+        "link-cycle",
+        "link-cycle-shared-key"
       ],
-      "hash": "6cde17e3672f8b0a",
+      "hash": "1ca06ab899c8aba5",
       "id": "fc356e8c-6451-4f9b-abf1-71e43cf13722",
       "key": "SW-CHECK-20",
       "title": "Link cycles",
@@ -3847,7 +3899,7 @@
       "cases": [
         "unscanned-tag"
       ],
-      "hash": "4300a6af649d3eb2",
+      "hash": "e213be645c28be26",
       "id": "e378f115-c475-48ea-b222-bc802a148028",
       "key": "SW-CHECK-25",
       "title": "Tags in files not read",
@@ -4001,10 +4053,11 @@
         "coverage-gone-beside-other-version",
         "known-gaps-from-users",
         "known-gaps-stale",
+        "known-gaps-stale-path",
         "known-gaps-test-gone",
         "known-gaps-unavailable"
       ],
-      "hash": "9f35a15e01f1c87a",
+      "hash": "4988b440094c40e2",
       "id": "dcc7d53c-fd02-4c70-8100-3e1dfedd5f04",
       "key": "SW-CHECK-40",
       "title": "The list of known gaps only shrinks by itself",
@@ -4051,7 +4104,8 @@
         "coverage-unread",
         "events-unread",
         "external-unread",
-        "old-mac-line-ends"
+        "old-mac-line-ends",
+        "unknown-tag-letter-case"
       ],
       "hash": "5299ba0b3543fb59",
       "id": "689d930b-f8b9-447d-a8f9-222d4b887329",
@@ -4671,9 +4725,10 @@
     {
       "cases": [
         "built-in-field-type-name",
+        "invalid-enum-value",
         "invalid-model"
       ],
-      "hash": "8bd915d69e84d975",
+      "hash": "d898c2268341b228",
       "id": "d362e0fd-1fa4-4674-9b79-cce4851e5865",
       "key": "SW-MODEL-4",
       "title": "Invalid models rejected",
@@ -4961,9 +5016,10 @@
       "cases": [
         "other-markup",
         "unknown-tag",
-        "unknown-tag-item"
+        "unknown-tag-item",
+        "unknown-tag-letter-case"
       ],
-      "hash": "36134c2448ea07bb",
+      "hash": "a5e7b93df40e2958",
       "id": "ce1360d8-608b-4da4-aa45-f3ea7863d740",
       "key": "SW-PARSE-2",
       "title": "Tolerant of other markup",

@@ -775,7 +775,7 @@ pub struct CheckCli {
     /// the items stale queries find and
     /// the rows of stale tables, write self-closing tags in documentation comments paired,
     /// write a reviewed link's fingerprint of an older form that still matches in the
-    /// current form, take the gaps that are closed out of `tyr-known-gaps.yaml`, then
+    /// current form, remove values written under a derived field's name, take the gaps that are closed out of `tyr-known-gaps.yaml`, then
     /// check (the `assign_ids` operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,
@@ -811,7 +811,9 @@ pub struct CheckCli {
     #[arg(long, conflicts_with = "tui")]
     pub stamp: bool,
     /// Only report problems in these files or directories (relative to the current
-    /// directory; globs allowed). The whole project is still read, so links resolve.
+    /// directory; globs allowed), and always those of the model and the mistakes in the list
+    /// of known gaps, but not its outdated entries of items in other files. The whole project
+    /// is still read, so links resolve.
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
     /// Open the terminal UI in its Check perspective, with the paths, --strict,

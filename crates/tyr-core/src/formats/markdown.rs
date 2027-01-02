@@ -347,10 +347,9 @@ fn visible_tag(
     let content = &bytes[a..b];
     let name = content.strip_prefix(b"<").unwrap_or(b"");
     let name = name.strip_prefix(b"/").unwrap_or(name);
-    // A name with an underscore is tyr's when it is one of its names otherwise.
+    // A name with an underscore or in capitals is tyr's when it is one of its names otherwise.
     let named = name.starts_with(b"tyr-")
-        || (name.starts_with(b"tyr_")
-            && std::str::from_utf8(name).is_ok_and(|n| crate::parse::underscored(n).is_some()));
+        || std::str::from_utf8(name).is_ok_and(|n| crate::parse::written_otherwise(n).is_some());
     let is_tag = named && content.ends_with(b">");
     is_tag.then_some(a..b)
 }

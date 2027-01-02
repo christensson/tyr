@@ -1,0 +1,8 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    required_words: [shall]
+    one_requirement: true
+    fields:
+      - {name: key, type: string, unique: true}

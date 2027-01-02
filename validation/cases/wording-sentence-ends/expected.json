@@ -1,0 +1,245 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "several-requirements",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "2 sentences hold one of the words shall (one_requirement of req): \"The valve shall close below 0.5.\", \"The pump shall stop.\"; split the item, one requirement each",
+        "severity": "error"
+      },
+      {
+        "code": "several-requirements",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 7,
+        "message": "2 sentences hold one of the words shall (one_requirement of req): \"**The valve shall close.**\", \"The pump shall stop.\"; split the item, one requirement each",
+        "severity": "error"
+      },
+      {
+        "code": "several-requirements",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-3",
+        "line": 13,
+        "message": "2 sentences hold one of the words shall (one_requirement of req): \"The valve shall close (within 2…\", \"The pump shall stop.\"; split the item, one requirement each",
+        "severity": "error"
+      },
+      {
+        "code": "several-requirements",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-4",
+        "line": 19,
+        "message": "2 sentences hold one of the words shall (one_requirement of req): \"The lamp shall show \"closed.\"\", \"The pump shall stop.\"; split the item, one requirement each",
+        "severity": "error"
+      },
+      {
+        "code": "several-requirements",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-5",
+        "line": 25,
+        "message": "2 sentences hold one of the words shall (one_requirement of req): \"The valve shall close.[^1]\", \"The pump shall stop.\"; split the item, one requirement each",
+        "severity": "error"
+      }
+    ],
+    "errors": 5,
+    "files_scanned": 2,
+    "items": 8,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "only_strict": 5,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 8,
+    "items_by_type": {
+      "req": 8
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 8,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "74cc4d4042676009",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Part 1",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f251f1f59be9410b",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "Part 2",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "30dc42d9a7d3e7c0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 13,
+          "title": "Part 3",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "1e375ad3ae9a4d65",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 19,
+          "title": "Part 4",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ca7ed571ba8c88ce",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 25,
+          "title": "Part 5",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "7f1cd552e0089ac5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 31,
+          "title": "Part 6",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "e15c6beecabaf224",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 37,
+          "title": "Part 7",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c59052615da98c81",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "R-8",
+          "line": 43,
+          "title": "Part 8",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d56edf83f27f4bb2945d2dda9587bced7eb7b2dd0b44dffd5be0b43972e37283"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 5,
+        "rows": [
+          {
+            "code": "several-requirements",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "2 sentences hold one of the words shall (one_requirement of req): \"The valve shall close below 0.5.\", \"The pump shall stop.\"; split the item, one requirement each",
+            "severity": "error"
+          },
+          {
+            "code": "several-requirements",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 7,
+            "message": "2 sentences hold one of the words shall (one_requirement of req): \"**The valve shall close.**\", \"The pump shall stop.\"; split the item, one requirement each",
+            "severity": "error"
+          },
+          {
+            "code": "several-requirements",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 13,
+            "message": "2 sentences hold one of the words shall (one_requirement of req): \"The valve shall close (within 2…\", \"The pump shall stop.\"; split the item, one requirement each",
+            "severity": "error"
+          },
+          {
+            "code": "several-requirements",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 19,
+            "message": "2 sentences hold one of the words shall (one_requirement of req): \"The lamp shall show \"closed.\"\", \"The pump shall stop.\"; split the item, one requirement each",
+            "severity": "error"
+          },
+          {
+            "code": "several-requirements",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 25,
+            "message": "2 sentences hold one of the words shall (one_requirement of req): \"The valve shall close.[^1]\", \"The pump shall stop.\"; split the item, one requirement each",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 5,
+        "ok": false,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

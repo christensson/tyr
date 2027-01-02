@@ -1,0 +1,296 @@
+{
+  "args": [
+    "--strict",
+    "b.md"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "item": "R-2",
+        "line": 6,
+        "message": "known gap 'incoming verifies from test': it has the link now; `tyr check --fix` takes it off the list",
+        "severity": "warning"
+      },
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "line": 9,
+        "message": "known gaps: no rule asks for 'incoming checks from test'; the nearest is 'incoming verifies from test'; correct this line, or delete the entry and its 1 item",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 5,
+    "items": 2,
+    "known_gaps": [
+      {
+        "count": 1,
+        "missing": "incoming verifies from test",
+        "reason": "Written before the rule."
+      }
+    ],
+    "links": 0,
+    "notes": [
+      "no wording rules for 'req': --strict checks only that its items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "scope": [
+      "b.md"
+    ],
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "known_gaps": [
+          {
+            "count": 1,
+            "items": [
+              {
+                "end_line": 7,
+                "file": "b.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "key": "R-3",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "title": "Still has none.",
+                "type": "req"
+              }
+            ],
+            "reason": "Written before the rule."
+          }
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "b.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "Still has none.",
+            "type": "req"
+          }
+        ]
+      }
+    ],
+    "scope": {
+      "items": 2,
+      "items_total": 5,
+      "paths": [
+        "b.md"
+      ]
+    }
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "known_gaps": 1,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 5,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "scope": {
+      "items": 2,
+      "items_total": 5,
+      "paths": [
+        "b.md"
+      ]
+    }
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "b.md",
+          "hash": "d4059fe179cbb8bb",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "title": "Has its test now.",
+          "type": "req"
+        },
+        {
+          "file": "b.md",
+          "hash": "448506ca1ec8eb43",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 5,
+          "title": "Still has none.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "6fd65d2fd55cb5276b4913046118e47285a237a1ce194b5dacd38bbae2003c06"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ec0d5f5340975d384a325cf64ec7153a407785432f7450110907de424b90b724"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "item": "R-2",
+            "line": 6,
+            "message": "known gap 'incoming verifies from test': it has the link now; `tyr check --fix` takes it off the list",
+            "severity": "warning"
+          },
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "line": 9,
+            "message": "known gaps: no rule asks for 'incoming checks from test'; the nearest is 'incoming verifies from test'; correct this line, or delete the entry and its 1 item",
+            "severity": "warning"
+          }
+        ]
+      },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "Still has none."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "Written before the rule."
+        }
+      ],
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict"
+    ],
+    "scope": [
+      "b.md"
+    ],
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "Still has none."
+            }
+          ]
+        },
+        "known_gaps": [
+          {
+            "items": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Still has none."
+                }
+              ]
+            },
+            "reason": "Written before the rule."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000006",
+                "name": "aaaaaaaa-0000-4000-8000-000000000006",
+                "title": "A test."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Has its test now."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-000000000006"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "known_gaps": 1,
+        "ok": false,
+        "strict": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 1,
+        "known_gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

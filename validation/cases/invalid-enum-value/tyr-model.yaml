@@ -1,0 +1,9 @@
+field_types:
+  - {name: level, type: enum, values: [low, mid high, High]}
+  - {name: status, type: enum, values: [draft, " approved"]}
+  - {name: colour, type: enum, values: [red, ""]}
+  - {name: side, type: enum, values: [left, right, left]}
+items:
+  - name: req
+    fields:
+      - {name: status, type: status}
