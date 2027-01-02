@@ -206,6 +206,7 @@
         "findings_no_longer_asked": 1,
         "gaps_closed": 0,
         "gaps_introduced": 3,
+        "gaps_now_excepted": 1,
         "inputs_changed": false,
         "made_suspect": 0,
         "model_changed": true,

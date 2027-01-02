@@ -1,0 +1,481 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6bb6ccaf2a327292210e039475feded6faa39ccca1ec7680bfe07d6247018c4d"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 3,
+      "rows": [
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "key",
+              "new": "R-10",
+              "old": "R-1"
+            }
+          ],
+          "item": {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "cccccccc-0000-4000-8000-000000000001",
+            "key": "R-10",
+            "line": 5,
+            "short_id": "cccccccc-0000-4000-8000-000000000001",
+            "title": "The horn shall sound.",
+            "type": "req"
+          }
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "key",
+              "new": "R-3",
+              "old": "R-2"
+            }
+          ],
+          "item": {
+            "end_line": 12,
+            "file": "r.md",
+            "id": "cccccccc-0000-4000-8000-000000000002",
+            "key": "R-3",
+            "line": 9,
+            "short_id": "cccccccc-0000-4000-8000-000000000002",
+            "title": "The lamp shall light.",
+            "type": "req"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 3,
+                "file": "r.md",
+                "id": "cccccccc-0000-4000-8000-000000000009",
+                "key": "S-1",
+                "line": 1,
+                "short_id": "cccccccc-0000-4000-8000-000000000009",
+                "title": "The car shall be safe.",
+                "type": "sys"
+              },
+              "target": "cccccccc-0000-4000-8000-000000000009",
+              "type": "refines"
+            }
+          ]
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "key",
+              "new": "R-2",
+              "old": "R-3"
+            }
+          ],
+          "item": {
+            "end_line": 16,
+            "file": "r.md",
+            "id": "cccccccc-0000-4000-8000-000000000003",
+            "key": "R-2",
+            "line": 14,
+            "short_id": "cccccccc-0000-4000-8000-000000000003",
+            "title": "The brake shall hold.",
+            "type": "req"
+          },
+          "links": [
+            {
+              "change": "removed",
+              "item": {
+                "end_line": 3,
+                "file": "r.md",
+                "id": "cccccccc-0000-4000-8000-000000000009",
+                "key": "S-1",
+                "line": 1,
+                "short_id": "cccccccc-0000-4000-8000-000000000009",
+                "title": "The car shall be safe.",
+                "type": "sys"
+              },
+              "target": "cccccccc-0000-4000-8000-000000000009",
+              "type": "refines"
+            }
+          ]
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 9,
+            "message": "needs at least one outgoing 'refines' link to sys (`tyr link R-2 refines TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 14,
+            "message": "needs at least one outgoing 'refines' link to sys (`tyr link R-2 refines TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "unchanged": 1
+    },
+    "gaps": [
+      {
+        "after": [
+          1,
+          3
+        ],
+        "before": [
+          1,
+          3
+        ],
+        "closed": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "cccccccc-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "The lamp shall light."
+            }
+          ]
+        },
+        "introduced": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "cccccccc-0000-4000-8000-000000000003",
+              "name": "R-2",
+              "title": "The brake shall hold."
+            }
+          ]
+        },
+        "rule": "req → refines to sys",
+        "sentence": "Every req needs a refines link to sys"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6bb6ccaf2a327292210e039475feded6faa39ccca1ec7680bfe07d6247018c4d"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6bb6ccaf2a327292210e039475feded6faa39ccca1ec7680bfe07d6247018c4d"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "options": [
+      "--base HEAD"
+    ],
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 1,
+        "findings_introduced": 1,
+        "gaps_closed": 1,
+        "gaps_introduced": 1,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6bb6ccaf2a327292210e039475feded6faa39ccca1ec7680bfe07d6247018c4d"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "3a80b2918c6c4986",
+          "id": "cccccccc-0000-4000-8000-000000000009",
+          "key": "S-1",
+          "line": 1,
+          "title": "The car shall be safe.",
+          "type": "sys"
+        },
+        {
+          "file": "r.md",
+          "hash": "e8b77f56f0847923",
+          "id": "cccccccc-0000-4000-8000-000000000001",
+          "key": "R-10",
+          "line": 5,
+          "title": "The horn shall sound.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "cf16bad257a6b33b",
+          "id": "cccccccc-0000-4000-8000-000000000002",
+          "key": "R-3",
+          "line": 9,
+          "title": "The lamp shall light.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d74602fd270eeade",
+          "id": "cccccccc-0000-4000-8000-000000000003",
+          "key": "R-2",
+          "line": 14,
+          "title": "The brake shall hold.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6bb6ccaf2a327292210e039475feded6faa39ccca1ec7680bfe07d6247018c4d"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-10",
+            "line": 5,
+            "message": "needs at least one outgoing 'refines' link to sys (`tyr link R-10 refines TARGET`)",
+            "severity": "error"
+          },
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 14,
+            "message": "needs at least one outgoing 'refines' link to sys (`tyr link R-2 refines TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--since HEAD"
+    ],
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 3,
+        "rows": [
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "key",
+                "new": "R-10",
+                "old": "R-1"
+              }
+            ],
+            "item": {
+              "end_line": 7,
+              "file": "r.md",
+              "id": "cccccccc-0000-4000-8000-000000000001",
+              "key": "R-10",
+              "line": 5,
+              "short_id": "cccccccc-0000-4000-8000-000000000001",
+              "title": "The horn shall sound.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "key",
+                "new": "R-3",
+                "old": "R-2"
+              }
+            ],
+            "item": {
+              "end_line": 12,
+              "file": "r.md",
+              "id": "cccccccc-0000-4000-8000-000000000002",
+              "key": "R-3",
+              "line": 9,
+              "short_id": "cccccccc-0000-4000-8000-000000000002",
+              "title": "The lamp shall light.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "links"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "key",
+                "new": "R-2",
+                "old": "R-3"
+              }
+            ],
+            "item": {
+              "end_line": 16,
+              "file": "r.md",
+              "id": "cccccccc-0000-4000-8000-000000000003",
+              "key": "R-2",
+              "line": 14,
+              "short_id": "cccccccc-0000-4000-8000-000000000003",
+              "title": "The brake shall hold.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "links"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "cccccccc-0000-4000-8000-000000000001",
+              "name": "R-10",
+              "title": "The horn shall sound."
+            },
+            {
+              "id": "cccccccc-0000-4000-8000-000000000003",
+              "name": "R-2",
+              "title": "The brake shall hold."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "cccccccc-0000-4000-8000-000000000009",
+                "name": "S-1",
+                "title": "The car shall be safe."
+              },
+              "linked": [
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req → refines to sys",
+        "sentence": "Every req needs a refines link to sys",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "cccccccc-0000-4000-8000-000000000002",
+                "name": "R-3",
+                "title": "The lamp shall light."
+              },
+              "linked": [
+                "S-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

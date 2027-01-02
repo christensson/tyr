@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use super::closed::{Fates, Gone, fates, key, not_repaired, same_rule};
 use super::decided::{Found, decided_then};
+use super::same_finding::{Key, versions};
 use super::why::{Reviews, reviews};
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
@@ -16,63 +17,25 @@ use crate::api::version;
 /// How many of the reviews that stand though their item changed the verdict names.
 const FIRST_KEPT: usize = 3;
 
-/// A finding's identity across two versions: its code, its item (by id, else its name as
-/// given) or its file, and its message without places (`FILE:LINE` and `line N`). Of a
-/// missing incoming link, not what the message adds of other projects (a link there that does
-/// not count, a project not available): the link is missing in both versions.
-fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
-    let item = match &d.item {
-        Some(name) => match ws.graph().first_with_id(&ws.project().items, name) {
-            Some(i) => ws.item(i).id.clone(),
-            None => name.clone(),
-        },
-        None => format!("file {}", d.file),
-    };
-    let message = match d.code {
-        // An item here: that of another project's starts with its key.
-        crate::diagnostic::Code::MissingIncomingLink if d.message.starts_with("needs ") => {
-            d.message.split("; ").next().unwrap_or_default()
-        }
-        crate::diagnostic::Code::BrokenLink => crate::check::without_the_advice(&d.message),
-        _ => crate::check::without_the_copy(&d.message),
-    };
-    (d.code.as_str().to_string(), item, without_places(message))
-}
-
-/// `message` with its places taken out: `FILE:LINE[:COL]`, `line N` and a link's line
-/// anchor (`#L4`, `#L4-L9`).
-pub fn without_places(message: &str) -> String {
-    type Patterns = (regex::Regex, regex::Regex, regex::Regex);
-    static PLACE: std::sync::OnceLock<Patterns> = std::sync::OnceLock::new();
-    let (file_line, line, anchor) = PLACE.get_or_init(|| {
-        (
-            regex::Regex::new(r"[^\s'`()\[\]]+:\d+(:\d+)?\b").expect("a valid pattern"),
-            regex::Regex::new(r"\blines? \d+(-\d+)?").expect("a valid pattern"),
-            regex::Regex::new(r"#L\d+(-L?\d+)?\b").expect("a valid pattern"),
-        )
-    });
-    let m = file_line.replace_all(message, "FILE:LINE");
-    let m = anchor.replace_all(&m, "#LN");
-    line.replace_all(&m, "line N").into_owned()
-}
-
 /// The findings of `head` not in `base` and those of `base` not in `head`, and how many
-/// both have, each matched by [`finding_key`] as often as it occurs.
+/// both have, each matched by its [`Key`] as often as it occurs.
 fn findings_delta(
     head_ws: &Workspace,
     head: &[Diagnostic],
     base_ws: &Workspace,
     base: &[Diagnostic],
 ) -> (Vec<Diagnostic>, Vec<Diagnostic>, usize) {
-    let mut left: HashMap<(String, String, String), usize> = HashMap::new();
-    for d in base {
-        *left.entry(finding_key(base_ws, d)).or_default() += 1;
+    let [then, now] = versions(base_ws, head_ws);
+    let was: Vec<Key> = base.iter().map(|d| then.key(d)).collect();
+    let mut left: HashMap<&Key, usize> = HashMap::new();
+    for k in &was {
+        *left.entry(k).or_default() += 1;
     }
     let mut introduced = Vec::new();
     let mut unchanged = 0;
-    let mut matched: HashMap<(String, String, String), usize> = HashMap::new();
+    let mut matched: HashMap<Key, usize> = HashMap::new();
     for d in head {
-        let k = finding_key(head_ws, d);
+        let k = now.key(d);
         match left.get_mut(&k) {
             Some(n) if *n > 0 => {
                 *n -= 1;
@@ -83,9 +46,8 @@ fn findings_delta(
         }
     }
     let mut closed = Vec::new();
-    for d in base {
-        let k = finding_key(base_ws, d);
-        match matched.get_mut(&k) {
+    for (d, k) in base.iter().zip(&was) {
+        match matched.get_mut(k) {
             Some(n) if *n > 0 => *n -= 1,
             _ => closed.push(d.clone()),
         }
@@ -102,23 +64,21 @@ fn accepted_now(
     closed: &mut Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
     use crate::api::check::known_as_findings;
-    type Key = (String, String, String);
-    let keys = |ws: &Workspace| -> Vec<Key> {
-        (known_as_findings(ws).iter())
-            .map(|d| finding_key(ws, d))
-            .collect()
-    };
-    let mut known = keys(head_ws);
+    let known = known_as_findings(head_ws);
     if known.is_empty() || closed.is_empty() {
         return Vec::new();
     }
-    let before: std::collections::HashSet<Key> = keys(base_ws).into_iter().collect();
+    let [then, now] = versions(base_ws, head_ws);
+    let mut known: Vec<Key> = known.iter().map(|d| now.key(d)).collect();
+    let before: std::collections::HashSet<Key> = (known_as_findings(base_ws).iter())
+        .map(|d| then.key(d))
+        .collect();
     known.retain(|k| !before.contains(k));
     let mut exact: std::collections::HashSet<Key> = known.into_iter().collect();
     let mut rest: Vec<(usize, (String, String))> = Vec::new();
     let mut taken = vec![false; closed.len()];
     for (n, d) in closed.iter().enumerate() {
-        let k = finding_key(base_ws, d);
+        let k = then.key(d);
         match exact.remove(&k) {
             true => taken[n] = true,
             false => rest.push((n, (k.0, k.1))),
@@ -628,6 +588,7 @@ pub(super) fn change(
             gaps_closed: gaps_count(|g| g.closed.count),
             gaps_accepted: gaps_count(|g| g.now_known.iter().map(|k| k.items.count).sum()),
             gaps_no_longer_asked: gaps_count(|g| g.no_longer_asked.count),
+            gaps_now_excepted: gaps_count(|g| g.now_excepted.count),
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
             reviews_after: (reviews.iter()).fold(BTreeMap::new(), |mut all, r| {
@@ -1091,7 +1052,7 @@ pub(super) mod tests {
     /// </tyr-item>
     #[test]
     fn findings_match_without_places() {
-        let wp = super::without_places;
+        let wp = super::super::without_places;
         assert_eq!(wp("a.md:12:3 and b.md:4"), "FILE:LINE and FILE:LINE");
         assert_eq!(wp("on line 7, lines 3-9"), "on line N, line N");
         assert_eq!(

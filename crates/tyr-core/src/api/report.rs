@@ -41,13 +41,14 @@ mod closed;
 mod columns;
 mod decided;
 mod options;
+mod same_finding;
 mod weakened;
 mod why;
 
-pub use change::without_places;
 use change::{change, only_reviewed};
 use columns::Columns;
 pub use decided::{DecidedChanged, DecidedNow, DecidedThen};
+pub use same_finding::without_places;
 use weakened::{exceptions_changed, weakened};
 use why::LinkId;
 pub use why::{ReviewAfter, ReviewDone, ReviewKept};
@@ -372,6 +373,9 @@ pub struct ChangeVerdict {
     /// Missing links that no rule asks for any longer: not closed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub gaps_no_longer_asked: usize,
+    /// Missing links that an exception excuses now: not closed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gaps_now_excepted: usize,
     pub made_suspect: usize,
     pub reviews_done: usize,
     /// How many of them after what (`after` of `reviews`).

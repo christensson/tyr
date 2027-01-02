@@ -525,19 +525,25 @@ fn alone_gone(base_ws: &Workspace, head_ws: &Workspace, lost: &Lost, d: &Diagnos
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::change::tests::git;
     use super::*;
     use crate::api::{Access, report::report};
 
     const KEY: &str = "fields: [{name: key, type: string, unique: true}]";
 
-    fn id(n: usize) -> String {
+    pub(in crate::api::report) fn id(n: usize) -> String {
         format!("{n:08}-0000-4000-8000-000000000000")
     }
 
     /// Item `n` of type `ty`: with `text`, further attributes and its links, `TYPE N`.
-    fn item(n: usize, ty: &str, more: &str, text: &str, links: &[&str]) -> String {
+    pub(in crate::api::report) fn item(
+        n: usize,
+        ty: &str,
+        more: &str,
+        text: &str,
+        links: &[&str],
+    ) -> String {
         let links: String = (links.iter())
             .map(|l| {
                 let (ty, to) = l.split_once(' ').unwrap();
@@ -555,23 +561,23 @@ mod tests {
         )
     }
 
-    fn req(n: usize) -> String {
+    pub(in crate::api::report) fn req(n: usize) -> String {
         item(n, "req", "", "It shall hold.", &[])
     }
 
-    fn model(types: &str, links: &str) -> String {
+    pub(in crate::api::report) fn model(types: &str, links: &str) -> String {
         format!(
             "vcs: git\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n{types}links:\n{links}"
         )
     }
 
-    fn types() -> String {
+    pub(in crate::api::report) fn types() -> String {
         (["req", "sys", "test", "note"].iter())
             .map(|t| format!("  - {{name: {t}, {KEY}}}\n"))
             .collect()
     }
 
-    type Files<'a> = &'a [(&'a str, String)];
+    pub(in crate::api::report) type Files<'a> = &'a [(&'a str, String)];
 
     fn write(p: &std::path::Path, files: Files) {
         for (rel, text) in files {
@@ -582,7 +588,11 @@ mod tests {
     }
 
     /// The report of `head` over `base` (an empty text takes the file away); `None` without git.
-    fn over(base: Files, head: Files, paths: &[&str]) -> Option<ReportResult> {
+    pub(in crate::api::report) fn over(
+        base: Files,
+        head: Files,
+        paths: &[&str],
+    ) -> Option<ReportResult> {
         if !(crate::vcs::command_outside_repository("git").arg("--version"))
             .output()
             .is_ok_and(|o| o.status.success())
@@ -804,6 +814,10 @@ mod tests {
             ),
             (0, 0, 1)
         );
+        let v = r.verdict.as_ref().unwrap().change.as_ref().unwrap();
+        assert_eq!((v.gaps_closed, v.gaps_now_excepted), (0, 1));
+        let said = "0 introduced, 0 closed, 1 excepted now";
+        assert_eq!(r.markdown().matches(said).count(), 2, "{}", r.markdown());
         let f = r.findings.as_ref().unwrap();
         assert_eq!((f.closed.count, f.no_longer_asked.rows.len()), (0, 1));
         assert_eq!(f.no_longer_asked.rows[0].reason, "the rule excepts it now");

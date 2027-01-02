@@ -3,7 +3,7 @@
 
 use super::manifest::external_at;
 use super::tree::*;
-use super::verdict::{accepted, not_asked};
+use super::verdict::{accepted, excepted, not_asked};
 use super::{
     affected, also_changed, at_base, change_word, count, diagnostics, kept_line, links, model,
     more, more_inline, more_line, named, names, names_or_count, place, section, texts,
@@ -237,10 +237,11 @@ pub(super) fn gaps(g: &[GapChange]) -> Block {
     section(
         say("Coverage gaps"),
         say(format!(
-            "{} introduced, {} closed{}{}",
+            "{} introduced, {} closed{}{}{}",
             sum(|r| r.introduced.count),
             sum(|r| r.closed.count),
             not_asked(sum(|r| r.no_longer_asked.count)),
+            excepted(sum(|r| r.now_excepted.count)),
             accepted(sum(known))
         )),
         vec![body],

@@ -124,10 +124,11 @@ fn change(out: &mut Vec<Block>, r: &ReportResult, ch: &ChangeVerdict) {
             accepted(ch.findings_accepted)
         )));
         parts.push(say(format!(
-            "gaps {} introduced, {} closed{}{}",
+            "gaps {} introduced, {} closed{}{}{}",
             ch.gaps_introduced,
             ch.gaps_closed,
             not_asked(ch.gaps_no_longer_asked),
+            excepted(ch.gaps_now_excepted),
             accepted(ch.gaps_accepted)
         )));
     } else {
@@ -237,6 +238,14 @@ pub(super) fn accepted(n: usize) -> String {
     match n {
         0 => String::new(),
         n => format!(", {n} accepted"),
+    }
+}
+
+/// `, 1 excepted now`: missing links that an exception excuses, beside what a change closed.
+pub(super) fn excepted(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {n} excepted now"),
     }
 }
 

@@ -2609,6 +2609,16 @@
       ]
     },
     {
+      "case": "report-change-new-key",
+      "hash": "8f95a3448b56c846",
+      "id": "5fb8d914-460d-43a2-8aea-abb2d854a082",
+      "title": "An item that only got another key",
+      "verifies": [
+        "SW-REP-5",
+        "SW-REP-12"
+      ]
+    },
+    {
       "case": "report-change-obsolete",
       "hash": "15a538ff032fd1db",
       "id": "0463f516-a918-4e41-8c59-a1ef88e6d0ea",
@@ -5574,10 +5584,11 @@
         "report-change-input",
         "report-change-model",
         "report-change-nested-model",
+        "report-change-new-key",
         "report-change-rule-gone",
         "run-time/hidden-changes"
       ],
-      "hash": "dd0e184821446d16",
+      "hash": "bd518c0cb5a70871",
       "id": "c109c155-f76f-40c4-abea-c8192dbf0b78",
       "key": "SW-REP-5",
       "title": "Findings and gaps a change opens and closes",
@@ -5655,10 +5666,11 @@
     },
     {
       "cases": [
+        "report-change-new-key",
         "report-change-rule-gone",
         "report-change-wording-weaker"
       ],
-      "hash": "096432a8ed2f4e8b",
+      "hash": "77a4efd5df4ac7db",
       "id": "aac77f9e-ab36-4691-a7f9-71126b94211d",
       "key": "SW-REP-12",
       "title": "Closed means repaired",

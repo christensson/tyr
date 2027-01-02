@@ -4111,6 +4111,27 @@ Malfunction it reveals: A test that checks nothing any more and still reads as i
 ```
 
 ```xml tyr
+<tyr-item id="5fb8d914-460d-43a2-8aea-abb2d854a082" type="case">
+```
+
+### An item that only got another key
+
+Fault: Between the base and the head `R-2` and `R-3` swap their keys, and the link that the old `R-3` had goes to the old `R-2`. Both versions lack the link of an item called `R-2`, and it is not the same item.
+
+Near miss: `R-1`, which lacks its link in both versions, becomes `R-10` and nothing else of it changes. The command in its finding names the new key.
+
+Expected: `report --base HEAD` gives the missing link of today's `R-2` as introduced and that of the old one as closed, among the findings and the gaps alike, and the one of `R-10` as unchanged: one finding, in neither list.
+
+Malfunction it reveals: a new key told as a fault repaired and a fault made, or a new fault passed over since the item with it is called as another was.
+
+```xml tyr
+<tyr-field name="case">report-change-new-key</tyr-field>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+<tyr-link type="verifies" target="aac77f9e-ab36-4691-a7f9-71126b94211d"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f79d0414-eead-4cdd-bf52-eaa4058bbc2b" type="case">
 ```
 

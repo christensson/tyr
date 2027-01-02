@@ -847,8 +847,11 @@ named in a note:
   rule is gone or asks for less, review was turned off for its type, or the item is now obsolete,
   was removed or has another type,
   is `no longer asked for`, with why, and so is a finding on a field, the
-  wording, a place or a link that only the model let go. A finding still there in other words (one
-  of two forbidden words was taken off the list) stands under both introduced and closed;
+  wording, a place or a link that only the model let go. A missing link that an
+  exception excuses now is counted among the gaps as `excepted now`. A finding still there in other
+  words (one of two forbidden words was taken off the list) stands under both introduced and closed;
+  one whose items only got other keys is unchanged, and so is a missing link whatever else the
+  finding says;
 - the reviews done, each with why, by what differs between the two versions: `SW-4 changed (text),
   T-1 did not`, `both changed: SW-4 (text), T-1 (text)`, `the link is new`. A test that changed
   beside its requirement may have changed after the review too. The first lines count them, as in

@@ -147,7 +147,7 @@
     },
     "findings": {
       "closed": {
-        "count": 3,
+        "count": 2,
         "rows": [
           {
             "code": "duplicate-id",
@@ -166,33 +166,13 @@
             "line": 1,
             "message": "id aaaaaaaa-0000-4000-8000-000000000002 is also used at c.md:1, and the two differ in key and text: carry over what you need to the one you keep, run `tyr check` again, since that moves lines, then delete the other (`tyr delete d.md:1` or `tyr delete c.md:1`), and run `tyr check` again after each deletion, since it moves the lines below, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
             "severity": "error"
-          },
-          {
-            "code": "unreviewed-link",
-            "col": 1,
-            "file": "t.md",
-            "item": "T-3",
-            "line": 12,
-            "message": "'verifies' link to R-5 has not been reviewed: read both items, then confirm it (`tyr review T-3 --to R-5`)",
-            "severity": "warning"
           }
         ]
       },
       "introduced": {
-        "count": 1,
-        "rows": [
-          {
-            "code": "unreviewed-link",
-            "col": 1,
-            "file": "t.md",
-            "item": "T-3",
-            "line": 12,
-            "message": "'verifies' link to R-6 has not been reviewed: read both items, then confirm it (`tyr review T-3 --to R-6`)",
-            "severity": "warning"
-          }
-        ]
+        "count": 0
       },
-      "unchanged": 2
+      "unchanged": 3
     },
     "gaps": [],
     "head": {
@@ -269,8 +249,8 @@
     "verdict": {
       "change": {
         "compared": true,
-        "findings_closed": 3,
-        "findings_introduced": 1,
+        "findings_closed": 2,
+        "findings_introduced": 0,
         "gaps_closed": 0,
         "gaps_introduced": 0,
         "inputs_changed": false,
