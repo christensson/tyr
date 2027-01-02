@@ -123,6 +123,12 @@ fn judged_at(args: &[String]) -> Option<String> {
 fn normalised(v: &mut Value, roots: &[String]) {
     match v {
         Value::String(s) => {
+            // First in a command, where it may be in quotes, with a `\` doubled (`in_own_directory`).
+            for root in roots {
+                if let Some(word) = crate::api::projects::dir_word(Path::new(root)).text() {
+                    *s = s.replace(&format!("-C {word}"), "-C <case>");
+                }
+            }
             // Each way: a message may write the root in two of them (the model's path as
             // given, a source's path made absolute).
             if roots.iter().any(|r| s.contains(r.as_str())) {
@@ -130,8 +136,6 @@ fn normalised(v: &mut Value, roots: &[String]) {
                     *s = s.replace(root.as_str(), "<case>");
                 }
                 *s = s.replace('\\', "/");
-                // A command quotes a directory with a space in it (`in_own_directory`).
-                *s = s.replace("-C \"<case>\"", "-C <case>");
             }
         }
         Value::Array(a) => a.iter_mut().for_each(|v| normalised(v, roots)),

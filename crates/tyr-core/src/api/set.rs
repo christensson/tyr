@@ -192,10 +192,11 @@ fn not_in_text(ws: &Workspace, it: &crate::scan::Item, old: &str, e: crate::Erro
             "{}",
             crate::hint!(
                 "the text to replace is not in the text of {name}; it is in field '{}', which \
-             `replace` does not change (`tyr set {} --field {}=VALUE`)",
+             `replace` does not change (`tyr set {} --field {}`)",
                 f.name,
                 super::name_word(&name),
-                f.name
+                // As written in the file, where a name can hold anything.
+                super::name_word(&format!("{}=VALUE", f.name))
             )
         ),
         None => crate::err!(NotFound, "the text to replace is not in the text of {name}"),

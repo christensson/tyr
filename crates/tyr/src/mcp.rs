@@ -1529,6 +1529,12 @@ mod tests {
             crate::render::for_tools("(`tyr -C \"a b\" init` starts one) or `tyr -C PATH`"),
             "(`tyr_init` on `tyr -C \"a b\" mcp` starts one) or `tyr -C PATH mcp`"
         );
+        for dir in [r"'/w/$a b'", r"'/it'\''s! b'", r#""/a \"b\" c""#] {
+            assert_eq!(
+                crate::render::for_tools_from(&format!("`tyr -C {dir} check`"), false),
+                format!("`tyr_check` on `tyr -C {dir} mcp`")
+            );
+        }
         // Written for the shells of Windows, the words are shown as elsewhere; in a command
         // that stays one, as they are there.
         for (windows, shown) in [
@@ -1544,6 +1550,7 @@ mod tests {
                 "`tyr -C --% \"C:\\my $a\" check`",
                 "`tyr_check` on `tyr -C --% \"C:\\my $a\" mcp`",
             ),
+            (r"`tyr -C d:\ check`", r"`tyr_check` on `tyr -C d:\ mcp`"),
             (
                 "`tyr known-gaps --add A-1 --% \"--reason=the \"\"on\"\" lamp\"`",
                 "`tyr known-gaps --add A-1 --reason='the \"on\" lamp'`",

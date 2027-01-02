@@ -55,7 +55,6 @@ and tyr can't know in which. The two share little:
 - Pasted into a tyr older than this one, from `cmd.exe`, a command with `--%` is refused.
 - It is not for Git Bash on Windows, which reads `$` and backticks after `--%`.
 - Not covered: a curly quote without its partner in one word and a `|` or `&&` in a later one, a word that is `--%` itself, and `!NAME!` in a `cmd.exe` started with `/v:on`.
-- On Linux and macOS some hints still write an item's name without quotes; a name with a space needs them.
 - The validation cases hold commands as Linux writes them; on Windows `tyr self-test` compares them as
   that system would: words that stand in quotes there. A team's case blessed on Windows that holds a quoted command fits only Windows.
 - Over MCP the words stand without `--%` and doubled quotes, since no shell reads them there.

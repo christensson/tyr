@@ -610,7 +610,12 @@ fn a_record_that_is_not_used_is_said() {
     assert!(listed()["not_used"].is_null(), "{}", listed());
 
     let r = run(&["projects", "add", "--force", "../b2"]);
-    let command = format!("tyr -C {} projects add --local org/b {}", at("a"), at("b2"));
+    let word = |b: &str| tyr_core::api::projects::dir_word(&top.join(b)).or_why();
+    let command = format!(
+        "tyr -C {} projects add --local org/b {}",
+        word("a"),
+        word("b2")
+    );
     for want in [
         "recorded org/b",
         "not used in this project",

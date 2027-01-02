@@ -549,10 +549,14 @@ fn roots(dir: &Path) -> Vec<String> {
 fn normalised(v: &mut Value, roots: &[String]) {
     match v {
         Value::String(s) => {
+            // First in a command, where it may be in quotes, with a `\` doubled (`in_own_directory`).
+            for root in roots {
+                if let Some(word) = tyr_core::api::projects::dir_word(Path::new(root)).text() {
+                    *s = s.replace(&format!("-C {word}"), "-C <case>");
+                }
+            }
             if let Some(root) = roots.iter().find(|r| s.contains(r.as_str())) {
                 *s = s.replace(root.as_str(), "<case>").replace('\\', "/");
-                // A command quotes a directory with a space in it (`in_own_directory`).
-                *s = s.replace("-C \"<case>\"", "-C <case>");
             }
         }
         Value::Array(a) => a.iter_mut().for_each(|v| normalised(v, roots)),

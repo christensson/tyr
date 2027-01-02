@@ -1,7 +1,7 @@
 //! A word of a command that tyr shows, written so that the shell it is pasted into hands tyr
 //! exactly that word (ADR 0075).
 //!
-//! On Linux and macOS each caller quotes for a POSIX shell in the way it always had. On Windows
+//! On Linux and macOS a word is quoted for a POSIX shell, where that needs it. On Windows
 //! nobody knows whether a command lands in PowerShell or in `cmd.exe`, so there is one form that
 //! both read alike ([`windows_word`]).
 

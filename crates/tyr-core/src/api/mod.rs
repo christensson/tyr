@@ -2634,7 +2634,7 @@ fn posix_name(text: &str) -> String {
 
 /// Whether a POSIX shell would read `text` as anything but itself. What it takes in the middle
 /// of a word is left: `HEAD~1`, `HEAD^`, `HEAD@{1}`, `status=done`, `SW-#`.
-fn needs_quotes(text: &str) -> bool {
+pub(crate) fn needs_quotes(text: &str) -> bool {
     text.is_empty()
         || text.starts_with(['~', '#', '='])
         || text.contains(|c: char| c.is_whitespace() || c.is_control())

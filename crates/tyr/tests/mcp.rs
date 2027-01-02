@@ -428,7 +428,8 @@ fn projects_below_are_named_with_tools() {
     let text = r["content"][0]["text"].as_str().unwrap();
     assert!(
         text.contains("open one with `tyr_check` on `tyr -C ")
-            && text.contains(
+            // The directory is in quotes where the temporary one needs them.
+            && (text.replace("brake' mcp", "brake mcp")).contains(
                 "brake mcp`, or write tyr-index.yaml to open one from here with \
                  `tyr_init (index: brake)`"
             ),

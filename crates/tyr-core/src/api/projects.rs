@@ -507,7 +507,8 @@ pub fn in_own_directory(dir: &Path, command: &Word) -> Word {
 }
 
 /// `dir` as one word of a command, in double quotes when it holds a character a
-/// shell reads otherwise, `"`, `$` and `` ` `` escaped; on Windows as [`crate::shell::windows_word`]
+/// shell reads otherwise, `"`, `$`, `` ` `` and `\` escaped (in single ones with a `!`, which has no
+/// escape in double ones); on Windows as [`crate::shell::windows_word`]
 /// writes it.
 /// A Windows directory is named without its verbatim `\\?\` prefix where it means the same
 /// without ([`shown_dir`]).
@@ -516,14 +517,14 @@ pub fn dir_word(dir: &Path) -> Word {
 }
 
 fn posix_dir(d: &str) -> String {
-    let plain =
-        !d.is_empty() && (d.chars()).all(|c| c.is_alphanumeric() || "-_./:\\+,=@%~".contains(c));
+    let plain = crate::shell::is_plain(d, "-_./:+,=@%~") && !super::needs_quotes(d);
     match plain {
         true => d.to_string(),
+        false if d.contains('!') => crate::shell::single_quoted(d, ""),
         false => {
             let escaped: String = (d.chars())
                 .flat_map(|c| match c {
-                    '"' | '$' | '`' => vec!['\\', c],
+                    '"' | '$' | '`' | '\\' => vec!['\\', c],
                     c => vec![c],
                 })
                 .collect();
@@ -1013,8 +1014,25 @@ mod tests {
             in_own_directory(Path::new("/it's/$b"), &"".into()),
             crate::shell::command_here("tyr -C \"/it's/\\$b\"")
         );
+        // A `\` is part of a name on Linux and macOS: none is lost, and none escapes a `$`.
+        for (d, word) in [
+            (r"/a\-b", r#""/a\\-b""#),
+            (r"/a\$b", r#""/a\\\$b""#),
+            ("/a! b", "'/a! b'"),
+            ("/it's!", r"'/it'\''s!'"),
+        ] {
+            assert_eq!(posix_dir(d), word);
+            #[cfg(unix)]
+            {
+                let line = format!("printf %s {word}");
+                let out = (std::process::Command::new("sh").args(["-c", &line])).output();
+                assert_eq!(out.unwrap().stdout, d.as_bytes(), "{line}");
+            }
+        }
         // Windows: a verbatim directory without `\\?\`, quoted for a space as any other.
-        let dir = |d: &str| in_own_directory(Path::new(d), &"webui".into());
+        let dir = |d: &str| {
+            crate::shell::as_on_windows(|| in_own_directory(Path::new(d), &"webui".into()))
+        };
         assert_eq!(dir(r"\\?\C:\Users\me\b"), r"tyr -C C:\Users\me\b webui");
         assert_eq!(dir(r"\\?\d:\"), r"tyr -C d:\ webui");
         assert_eq!(dir(r"\\?\C:\My reqs\b"), r#"tyr -C "C:\My reqs\b" webui"#);
@@ -1035,7 +1053,7 @@ mod tests {
             r"\\?\C:\a\",
             r"\\?\C:",
         ] {
-            let word = crate::shell::word(d, |d| format!("\"{d}\""));
+            let word = crate::shell::windows_word(d);
             assert_eq!(dir(d), words!("tyr -C {} webui", word));
         }
         let long = format!(r"\\?\C:\{}", "a".repeat(260));

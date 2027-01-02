@@ -64,6 +64,23 @@ fn words_of(cmd: &str) -> Vec<&str> {
     .collect()
 }
 
+/// Where the first word of `cmd` ends, none in an open quote. A `\` escapes
+/// in a POSIX shell alone: on Windows it stands in paths, also at their end.
+fn word_end(cmd: &str, windows: bool) -> Option<usize> {
+    let (mut quote, mut escaped) = (None, false);
+    for (at, c) in cmd.char_indices() {
+        match (quote, c) {
+            _ if escaped => escaped = false,
+            (None | Some('"'), '\\') if !windows => escaped = true,
+            (Some(q), _) if q == c => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, _) if c.is_whitespace() => return Some(at),
+            _ => {}
+        }
+    }
+    quote.is_none().then_some(cmd.len())
+}
+
 /// The command of `words`, each quoted as it is on Linux.
 fn plainly(words: &[String]) -> String {
     let posix = tyr_core::api::posix_word;
@@ -105,11 +122,7 @@ fn as_tool(cmd: &str, windows: bool) -> Option<String> {
     // there (`tyr_check` on `tyr -C sw/reqs mcp`).
     if let Some(rest) = cmd.strip_prefix("-C ") {
         let rest = rest.trim_start();
-        let end = match rest.strip_prefix('"') {
-            Some(q) => q.find('"')? + 2,
-            None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
-        };
-        let (dir, rest) = rest.split_at(end);
+        let (dir, rest) = rest.split_at(word_end(rest, windows)?);
         let server = format!("tyr -C {dir} mcp");
         return Some(match rest.trim() {
             "" => server,
