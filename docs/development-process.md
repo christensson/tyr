@@ -74,9 +74,13 @@ contain and how it is checked, whoever writes it.
   checks for the machine it is on in one command: `--web` adds the browser app, `--full` the
   feature matrix, the core for wasm32 and clippy on the pinned Rust, also for Windows and
   macOS (`cargo deny` runs in CI alone). While a change is made, `cargo xtask verify` without
-  `--full` leaves out the compiling steps that no file changed since `main` is built into, and
-  without the optional front ends the tests that end the same in both builds; it says so. With
-  `--full`, as before a merge, and in CI nothing is left out. Its step "test events" judges the
+  `--full` leaves out the compiling steps that no file changed since `main` is built into.
+  Before a merge too, it runs no test a second time without the optional front ends that ends
+  the same as with them, and holds to the size budget a build of the browser app that is made
+  faster and is about 1 % larger than the one that ships; it says so. `--all` leaves out
+  nothing and makes the app's release build: `cargo xtask verify --web --full --all` is run
+  before a release. CI makes the release build and runs all of the program's tests without the
+  front ends; the libraries', which have no optional parts, a release's workflow runs so. Its step "test events" judges the
   results of the tests it ran as CI's gate does (below), strictly with `--web`.
 - **tyr's own results** ([ADR 0045](adr/0045-own-tests-as-events.md)): each lane of tests in
   CI (default features on Linux, macOS and Windows; without the optional front ends, the
@@ -130,7 +134,7 @@ contain and how it is checked, whoever writes it.
   on its commit, runs `.github/workflows/release.yml` (publishing in the protected environment
   `release`), which refuses a version without its
   changelog section, with a heading twice in it or with a changed case it does not name,
-  builds the binaries,
+  runs every test without the optional front ends, builds the binaries,
   runs `tyr self-test` on each target on its own system, and publishes the binaries,
   checksums, self-test reports and their digests, the validation bundle, tyr's own test
   results on the commit and a build provenance attestation ([validation.md](validation.md),

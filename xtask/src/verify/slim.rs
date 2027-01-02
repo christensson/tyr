@@ -1,6 +1,6 @@
 //! Which tests of the command line can end differently in a tyr built without its optional
-//! front ends: the only ones of the tests in `crates/tyr/tests/cli/` that a plain `verify`
-//! runs a second time there (CI's `no-default-features` lane and `verify --full` run all).
+//! front ends: the only ones of the tests in `crates/tyr/tests/cli/` that `verify`
+//! runs a second time there (CI's `no-default-features` lane and `verify --all` run all).
 //!
 //! The features cut whole modules out, which the compiler checks, and change a few places
 //! that a command reaches in both builds: [`GATES`], held to the code by a test. A command

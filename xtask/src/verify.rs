@@ -7,22 +7,25 @@
 //!   tests built, then the libraries' and the program's at the same time (`TEST_CALLS`);
 //! - slim: clippy and test of `tyr` with `--no-default-features` in `<target>/slim`: its unit
 //!   tests, and those of the command line that can end differently there (`verify/slim.rs`);
-//!   with `--all` or `--full` all of them, and all crates' (`tyr-core` and `tyr-server` have
-//!   no features);
+//!   the rest ran in the default lane. With `--all` all of them, and all crates' (`tyr-core`
+//!   and `tyr-server` have no features), with `--full` all crates' clippy;
 //! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build:
 //!   the quick build (the app's `quick` profile: release without LTO, seconds after a
-//!   change), with `--full` the release build and clippy on the Rust CI pins, native and
-//!   wasm32 (in `crates/tyr-web/target/pinned`), when rustup has it: the budgets are for
-//!   the wasm that Rust builds.
+//!   change), with `--full` the merge build (its `merge` profile: release in 16 units) and
+//!   clippy on the Rust CI pins, native and wasm32 (in `crates/tyr-web/target/pinned`),
+//!   when rustup has it: the budgets are for the wasm that Rust builds. With `--full --all`
+//!   the release build instead, as CI and a release make it.
 //!
-//! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
-//! the wasm's size, raw and gzipped (the budgets checked on the release build, with
-//! `--full`, which needs CI's Rust and wasm-opt; the quick build's sizes only shown), tyr
+//! Then, one after another: with `--web` `cargo xtask web` (`--quick`, with `--full`
+//! `--merge`), the wasm's size, raw and gzipped, and which build's it is (held to the
+//! budgets with `--full`, which needs CI's Rust and wasm-opt: the merge build is the larger,
+//! so what passes here passes in CI; the quick build's sizes only shown), tyr
 //! rebuilt with the app and the browser tests on it (`crates/tyr/tests/browser`: Linux only,
 //! and left out, and named, where there is no Chrome); `tyr check --strict --unscanned` and
 //! `tyr coverage` (100 %) on the repository; "test events": the outputs of this run's
 //! test steps (their logs keep cargo's order: stdout and stderr through one pipe) and
-//! the self-test's events, the events of the test items written and checked as `cargo
+//! the self-test's events (those of the self-test that the tests ran, else of one run for
+//! them), the events of the test items written and checked as `cargo
 //! xtask test-events --check` does (`events.rs`), then judged by `tyr events`, with
 //! `--strict` with `--web` (the default lane runs every test left out without its features); with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server` and the workspace's dependencies with the same features
@@ -35,7 +38,8 @@
 //! The steps that compile sources the files changed since `main` are not among, and the slim
 //! lane, are left out and named (`verify/changed.rs`): documents touch none of them, the
 //! browser app's sources only its own, the program's not the app's. `--all` and `--full`
-//! leave out nothing.
+//! run every step; only `--all` also runs the tests a second time that end the same without
+//! the front ends. `--web --full --all` is what a release needs.
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs (the web lane, which has the most to
@@ -70,13 +74,13 @@ mod slim;
 
 use changed::Needs;
 
-/// How the browser app is built: the release build with `--full` (what ships, and what
-/// the size budget is for), else the quick one.
-fn web_profile(full: bool) -> WebProfile {
-    if full {
-        WebProfile::Release
-    } else {
-        WebProfile::Quick
+/// How the browser app is built: with `--full` the merge build, held to the size budget of
+/// the release build, which `--full --all` makes itself; else the quick one.
+fn web_profile(opts: &Options) -> WebProfile {
+    match (opts.full, opts.all) {
+        (true, true) => WebProfile::Release,
+        (true, false) => WebProfile::Merge,
+        (false, _) => WebProfile::Quick,
     }
 }
 
@@ -87,7 +91,7 @@ const TAIL: usize = 60;
 /// ci.yml has the same numbers.
 const WASM_BUDGET: u64 = 6_000_000;
 const WASM_GZIP_BUDGET: u64 = 2_400_000;
-/// The browser app's builds on CI's Rust (clippy, and the release build with `--full`),
+/// The browser app's builds on CI's Rust (clippy, and the build measured with `--full`),
 /// apart from the builds on the user's Rust.
 const WEB_PINNED_DIR: &str = "crates/tyr-web/target/pinned";
 /// The default lane's test programs in two calls of `cargo test`, which run at the same time:
@@ -110,6 +114,9 @@ const BROWSER: (&str, &str, &[&str]) = (
     "browser",
     &["--test", "browser", "--", "--ignored"],
 );
+/// The variable that tells the test `self_test_passes_on_this_binary` where to keep the
+/// events of its self-test, which "test events" then needs no run of its own for.
+const KEEP_SELF_TEST: &str = "TYR_TEST_KEEP_SELF_TEST";
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -130,7 +137,8 @@ const NOT_IN_SERVER: &[&str] = &["leptos", "web-sys", "ratatui", "clap"];
 pub struct Options {
     pub web: bool,
     pub full: bool,
-    /// `--all`: also the steps that the files changed since main cannot touch.
+    /// `--all`: also the steps that the files changed since main cannot touch, the tests that
+    /// end the same without the front ends and, with `full`, the app's release build.
     pub all: bool,
     /// `--jobs N`: the run's budget of parallel jobs.
     pub jobs: Option<usize>,
@@ -235,17 +243,20 @@ pub fn usage() -> &'static str {
      the self-test's, judged by `tyr events` (--strict with --web); leaves out,\n  \
      and names, the compiling steps and the lane without default features that\n  \
      the files changed since main cannot touch, and there the tests that end the\n  \
-     same in both builds (CI runs all of it)\n  \
+     same in both builds\n  \
      --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
      clippy with CI's pinned Rust when installed, as CI runs it: without\n            \
      the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
      target/cross, when rustup has their targets); with --web the app's\n            \
-     clippy on that Rust too, its release build on it and its size budgets,\n            \
-     6 MB and 2.4 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
-     the quick build, telling how much it grew since main\n  \
-     --all     leave nothing out, as --full does\n  \
+     clippy on that Rust too, its merge build on it (`xtask web --merge`:\n            \
+     the release build in 16 units, about 1 % larger) held to the size\n            \
+     budgets, 6 MB and 2.4 MB gzipped (it needs CI's Rust and wasm-opt),\n            \
+     instead of the quick build, telling how much it grew since main\n  \
+     --all     leave out no step that the change cannot touch, as --full, and no\n            \
+     test that ends the same in both builds; with --web --full the app's\n            \
+     release build: what a release needs is --web --full --all\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes, with --web\n            \
      half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
      cores. Leave it at the default unless several runs share the\n            \
@@ -451,6 +462,17 @@ impl Env {
         }
     }
 
+    /// Where the test that runs `tyr self-test` keeps its events for this run.
+    fn kept_self_test(&self) -> PathBuf {
+        self.target.join("verify/self-test-events.log")
+    }
+
+    /// The tests that the lane without the front ends leaves to the default one, which end
+    /// the same there; `None` with `--all`, which runs them twice.
+    fn same_tests(&self, opts: &Options) -> Option<Vec<String>> {
+        (!opts.all).then(|| slim::same_tests(&self.root))
+    }
+
     /// `cmd`, a run of tests, with its temporary files in [`Env::tmp`].
     fn in_tmp(&self, mut cmd: Command) -> Command {
         if let Some(tmp) = &self.tmp {
@@ -516,6 +538,8 @@ impl Env {
         for (i, (step, _, args)) in TEST_CALLS.into_iter().enumerate() {
             let mut c = self.cargo(r, &["test", "--locked"]);
             c.args(args);
+            // Of this lane alone: its tyr is the one the events are of.
+            c.env(KEEP_SELF_TEST, self.kept_self_test());
             let step = Env::step(step, self.in_tmp(c));
             steps.push(if i == 0 { step } else { step.beside() });
         }
@@ -556,8 +580,8 @@ impl Env {
     /// clippy and test without default features, in a target directory of their own and
     /// with a runtime directory of their own (lock and registry files of the test copies):
     /// those of `tyr` but for the tests `same`, which end the same as in the default lane;
-    /// `None`: of every crate, all of them. With `full` CI's feature matrix and then the
-    /// steps `extra`.
+    /// `None`: of every crate, all of them. With `full` clippy of every crate, CI's feature
+    /// matrix and then the steps `extra`.
     fn slim_lane(&self, full: bool, same: Option<&[String]>, extra: Vec<Step>) -> Vec<Step> {
         let slim = |args: &[&str]| {
             let mut c = self.cargo(&self.root, args);
@@ -566,21 +590,21 @@ impl Env {
                 .env("TYR_RUNTIME_DIR", self.runtime.join("slim"));
             c
         };
-        // Only tyr has features (held by a test in `slim.rs`): the other crates are linted
-        // and tested again only when nothing is left out (their dependencies' features
-        // differ, their code does not).
-        let of = |command: &'static str| {
+        // Only tyr has features (held by a test in `slim.rs`): the other crates are tested
+        // again only when nothing is left out, and linted before a merge too (their
+        // dependencies' features differ, their code does not).
+        let of = |command: &'static str, every: bool| {
             let mut args = vec![command];
-            if same.is_some() {
+            if !every {
                 args.extend(["-p", "tyr"]);
             }
             args
         };
-        let mut args = of("clippy");
+        let mut args = of("clippy", full || same.is_none());
         args.extend(["--all-targets", "--no-default-features", "--locked"]);
         let mut clippy = slim(&args);
         clippy.args(["--", "-D", "warnings"]);
-        let mut args = of("test");
+        let mut args = of("test", same.is_none());
         args.extend(["--no-default-features", "--locked"]);
         let mut test = self.in_tmp(slim(&args));
         if let Some(same) = same.filter(|s| !s.is_empty()) {
@@ -640,11 +664,12 @@ impl Env {
     }
 
     /// The browser app's own checks and its wasm build (which `xtask web` then finds
-    /// done): the quick build, the release one with `full`; with `full` also its clippy
+    /// done), of [`web_profile`]; with `--full` also its clippy
     /// on CI's Rust `pinned`, native and wasm32 when `ci_wasm` (CI's Rust has wasm32), as
-    /// CI's web job runs it. The release build is on `ci_wasm` too, as CI builds it: the
+    /// CI's web job runs it. The build measured is on `ci_wasm` too, as CI builds it: the
     /// budget is for that wasm, and another Rust's differs by tens of kB.
-    fn web_lane(&self, full: bool, pinned: Option<&str>, ci_wasm: Option<&str>) -> Vec<Step> {
+    fn web_lane(&self, opts: &Options, pinned: Option<&str>, ci_wasm: Option<&str>) -> Vec<Step> {
+        let (full, profile) = (opts.full, web_profile(opts));
         let wasm = "wasm32-unknown-unknown";
         let pinned_dir = self.root.join(WEB_PINNED_DIR);
         let build = match ci_wasm.filter(|_| full) {
@@ -654,7 +679,7 @@ impl Env {
                 c.current_dir(self.root.join("crates/tyr-web"))
                     .arg(format!("+{v}"))
                     .args(["build", "--locked", "--target", wasm])
-                    .args(web_profile(full).cargo_args())
+                    .args(profile.cargo_args())
                     .arg("--target-dir")
                     .arg(&pinned_dir)
                     .env("CARGO_TERM_COLOR", "never")
@@ -664,7 +689,7 @@ impl Env {
             }
             None => {
                 let mut args = vec!["build", "--locked", "--target", wasm];
-                args.extend(web_profile(full).cargo_args());
+                args.extend(profile.cargo_args());
                 self.web_cargo(&args)
             }
         };
@@ -672,7 +697,7 @@ impl Env {
         let mut build = build;
         build.env(
             "CARGO_ENCODED_RUSTFLAGS",
-            crate::wasm_rustflags(&self.root, web_profile(full)),
+            crate::wasm_rustflags(&self.root, profile),
         );
         let mut steps = vec![
             Env::step(
@@ -698,10 +723,10 @@ impl Env {
                 ]),
             ),
             Env::step(
-                if full {
-                    "web: wasm build (release)"
-                } else {
-                    "web: wasm build (quick)"
+                match profile {
+                    WebProfile::Release => "web: wasm build (release)",
+                    WebProfile::Merge => "web: wasm build (merge)",
+                    _ => "web: wasm build (quick)",
                 },
                 build,
             ),
@@ -731,18 +756,20 @@ impl Env {
         steps
     }
 
-    /// `cargo xtask web`, the wasm's size, and tyr built with the app. The size budget
-    /// is for the release build, checked with `full`; the quick build's size is shown,
-    /// so that a jump stands out.
-    fn web_tail(&self, full: bool, ci_wasm: Option<&str>) -> Vec<Step> {
+    /// `cargo xtask web`, the wasm's size, and tyr built with the app. With `--full` the
+    /// size is held to the budget of the release build, which the merge build, a little
+    /// larger, passes only if that does; the quick build's size is shown, so that a jump
+    /// stands out.
+    fn web_tail(&self, opts: &Options, ci_wasm: Option<&str>) -> Vec<Step> {
+        let (full, profile) = (opts.full, web_profile(opts));
         let mut web = Command::new(std::env::current_exe().unwrap_or_else(|_| "xtask".into()));
         web.current_dir(&self.root)
             .arg("web")
             .env_remove("CARGO_TARGET_DIR");
-        web.args(web_profile(full).xtask_flag());
+        web.args(profile.xtask_flag());
         let ci_rust = ci_wasm.filter(|_| full).map(str::to_string);
         if let Some(v) = &ci_rust {
-            // The release build of the web lane, on CI's Rust: `xtask web` runs `$CARGO`,
+            // The build of the web lane, on CI's Rust: `xtask web` runs `$CARGO`,
             // here rustup's proxy, which takes the toolchain from `RUSTUP_TOOLCHAIN`.
             web.env("CARGO", "cargo")
                 .env("RUSTUP_TOOLCHAIN", v)
@@ -762,11 +789,12 @@ impl Env {
                 let wasm = std::fs::read(&bg).map_err(|e| format!("{}: {e}", bg.display()))?;
                 let size = wasm.len() as u64;
                 let gzip = gzip_size(&wasm) as u64;
-                let sizes = format!("tyr-web_bg.wasm: {size} bytes, gzip {gzip}");
+                let sizes = format!(
+                    "tyr-web_bg.wasm of {}: {size} bytes, gzip {gzip}",
+                    profile.name()
+                );
                 if !full {
-                    return Ok(format!(
-                        "{sizes} (quick build; the budget is checked with --web --full)"
-                    ));
+                    return Ok(format!("{sizes} (the budget is checked with --web --full)"));
                 }
                 // The budget is for CI's build, which only CI's Rust and CI's wasm-opt
                 // make: without wasm-opt the file is 8 % larger, and another Rust or
@@ -790,13 +818,19 @@ impl Env {
                         wasm_opt_hint(&root)
                     ));
                 }
+                let now = growth::Size { raw: size, gzip };
                 let line = format!(
                     "{sizes}, budgets {WASM_BUDGET} and {WASM_GZIP_BUDGET} (Rust {rust}, \
                      wasm-opt {have}); {}",
-                    growth::since_main(&root, growth::Size { raw: size, gzip }, WASM_GZIP_BUDGET)
+                    growth::since_main(&root, profile, now, WASM_GZIP_BUDGET)
                 );
                 if size < WASM_BUDGET && gzip < WASM_GZIP_BUDGET {
                     Ok(line)
+                } else if profile == WebProfile::Merge {
+                    Err(format!(
+                        "{line}\nThe release build, which ships, is a little smaller: \
+                         `cargo xtask verify --web --full --all` measures it"
+                    ))
                 } else {
                     Err(line)
                 }
@@ -827,7 +861,8 @@ impl Env {
 
     /// The step "test events": the outputs of this run's test steps (`lanes`: each
     /// lane's name, command and output) as `OS-LANE.txt` in `<target>/tyr-events/`
-    /// (emptied first), the self-test's events beside them, the events of the test items
+    /// (emptied first), the self-test's events beside them ([`self_test_events`]), the
+    /// events of the test items
     /// written and checked (`cargo xtask test-events --check`), then judged by
     /// `tyr events`, with `--strict` for `--web` (`strict`).
     fn test_events(&self, lanes: Vec<(&'static str, String, String)>, strict: bool) -> Step {
@@ -835,6 +870,7 @@ impl Env {
         let (mut self_test, list, mut judge) = (tyr(), tyr(), tyr());
         let root = self.root.clone();
         let dir = self.target.join("tyr-events");
+        let kept = self.kept_self_test();
         Env::check("test events", move || {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir)
@@ -847,16 +883,7 @@ impl Env {
             }
             let cases = dir.join(format!("{}-cases.log", std::env::consts::OS));
             self_test.args(["self-test", "--events"]).arg(&cases);
-            let o = self_test
-                .output()
-                .map_err(|e| format!("cannot run {self_test:?}: {e}"))?;
-            if !o.status.success() {
-                return Err(format!(
-                    "tyr self-test failed:\n{}{}",
-                    String::from_utf8_lossy(&o.stdout),
-                    String::from_utf8_lossy(&o.stderr)
-                ));
-            }
+            let from = self_test_events(&kept, &cases, self_test)?;
             let mapped = crate::events::map(&root, &dir, list)?;
             if !mapped.problems.is_empty() {
                 return Err(mapped.text());
@@ -871,6 +898,7 @@ impl Env {
                 .map_err(|e| format!("cannot run {judge:?}: {e}"))?;
             let text = String::from_utf8_lossy(&o.stdout).into_owned();
             judged(&text, o.status.success(), strict)
+                .map(|said| format!("{said}; {from}"))
                 .map_err(|e| format!("{e}\n{text}{}", String::from_utf8_lossy(&o.stderr)))
         })
         .shown()
@@ -974,8 +1002,8 @@ impl Env {
         let mut slim = self.slim_lane(opts.full, same, cross_slim);
         let (mut web, mut web_tail) = match opts.web {
             true => (
-                self.web_lane(opts.full, pinned, ci_wasm),
-                self.web_tail(opts.full, ci_wasm),
+                self.web_lane(opts, pinned, ci_wasm),
+                self.web_tail(opts, ci_wasm),
             ),
             false => (Vec::new(), Vec::new()),
         };
@@ -1118,6 +1146,35 @@ fn coverage_complete(mut cmd: Command) -> Result<String, String> {
             gaps.join("\n")
         ))
     }
+}
+
+/// Puts the self-test's events into `cases` and says where they are from: those that a test
+/// of this run `kept` (removed before the tests, and written by a test that passed), else
+/// those of `self_test`, which writes them there.
+fn self_test_events(
+    kept: &Path,
+    cases: &Path,
+    mut self_test: Command,
+) -> Result<&'static str, String> {
+    match std::fs::read_to_string(kept) {
+        Ok(text) if text.starts_with("<tyr-event-source type=\"self-test\"") => {
+            std::fs::write(cases, text)
+                .map_err(|e| format!("cannot write {}: {e}", cases.display()))?;
+            return Ok("the self-test's events kept by the tests");
+        }
+        _ => {}
+    }
+    let o = self_test
+        .output()
+        .map_err(|e| format!("cannot run {self_test:?}: {e}"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "tyr self-test failed:\n{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ));
+    }
+    Ok("the self-test run again for its events")
 }
 
 /// The line of the step "test events" from `tyr events`' text (`passed`: its exit
@@ -1293,6 +1350,13 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     let log_dir = env.target.join("verify");
     std::fs::create_dir_all(&log_dir)
         .map_err(|e| format!("cannot create {}: {e}", log_dir.display()))?;
+    // An older run's would be taken for this one's.
+    match std::fs::remove_file(env.kept_self_test()) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {e}", env.kept_self_test().display()));
+        }
+        _ => {}
+    }
     let report = Report {
         log_dir,
         done: Mutex::new(Vec::new()),
@@ -1303,6 +1367,10 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     // The budget goes to the lanes that build (fmt's lane is light), and whole to the
     // steps after them.
     let (needs, why) = match (opts.full, opts.all) {
+        (true, true) => (
+            changed::ALL,
+            "every step and every test (--full --all)".into(),
+        ),
         (true, _) => (changed::ALL, "every step (--full)".into()),
         (_, true) => (changed::ALL, "every step (--all)".into()),
         _ => changed::since_main(&env.root),
@@ -1325,13 +1393,13 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     } else {
         None
     };
-    // CI's Rust for the web app's release build and wasm32 clippy, when it has wasm32.
+    // CI's Rust for the build of the web app that is measured and wasm32 clippy, when it has wasm32.
     let ci_wasm = pinned
         .as_deref()
         .filter(|_| opts.web)
         .filter(|v| !installed_targets(v, &[("wasm32", "wasm32-unknown-unknown")]).is_empty());
     // The tests of the command line that need no second run without the front ends.
-    let same = (!opts.full && !opts.all).then(|| slim::same_tests(&env.root));
+    let same = env.same_tests(&opts);
     let plan = env.plan(
         &opts,
         needs,
@@ -1349,8 +1417,14 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     if let Some(same) = same.as_ref().filter(|_| needs.slim) {
         println!(
             "test --no-default-features: without {} tests of the command line that end the \
-             same as with them (--all, --full and CI run them)",
+             same as with them (--all and CI run them), and the libraries', which have no \
+             features (--all runs them)",
             same.len()
+        );
+    }
+    if opts.web && web_profile(&opts) == WebProfile::Merge {
+        println!(
+            "web: the merge build is measured, not the release build (--all and CI build that)"
         );
     }
     let [fmt, default, slim, web] = plan.lanes;
@@ -1703,19 +1777,14 @@ mod tests {
     /// A run leaves out, and names, the steps that nothing changed for: after a change to
     /// documents only the format check and the tests are left, after one to the program the
     /// browser app's lints and build are left out, and the tests without the front ends are
-    /// those that can differ there. A run that needs every step has them all, and with
-    /// `--all` and `--full` every test.
+    /// those that can differ there, with `--full` too. A run that needs every step has them
+    /// all, and with `--all` every test.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_run_names_the_steps_it_leaves_out() {
         let env = Env::new(crate::root(), 2, None);
-        let opts = |full| Options {
-            web: true,
-            full,
-            all: false,
-            jobs: None,
-        };
+        let opts = |full| options(full, false);
         let same = ["list::one".to_string()];
         let steps = |plan: &Plan| -> Vec<String> {
             let steps = plan.lanes.iter().flatten().chain(&plan.web_tail);
@@ -1788,11 +1857,109 @@ mod tests {
         let mut fewer = steps(&every);
         fewer.retain(|s| *s != "test: browser");
         assert_eq!(steps(&plan), fewer);
-        let full = test(&env.plan(&opts(true), changed::ALL, None, None, None, None));
-        assert!(
-            !full.contains("--skip") && !full.contains("-p tyr"),
-            "{full}"
-        );
+        // Before a merge the same tests are left out, and no step.
+        let full = env.plan(&opts(true), changed::ALL, Some(&same), None, None, None);
+        assert_eq!(test(&full), some);
+        assert!(full.left_out.is_empty(), "{:?}", full.left_out);
+        assert!(env.same_tests(&opts(true)).is_some_and(|s| !s.is_empty()));
+        // Everything, twice.
+        for full in [false, true] {
+            let all = options(full, true);
+            assert_eq!(env.same_tests(&all), None);
+            let all = test(&env.plan(&all, changed::ALL, None, None, None, None));
+            assert!(!all.contains("--skip") && !all.contains("-p tyr"), "{all}");
+        }
+    }
+
+    fn options(full: bool, all: bool) -> Options {
+        Options {
+            web: true,
+            full,
+            all,
+            jobs: None,
+        }
+    }
+
+    /// <tyr-item id="508f891b-5a59-4344-9b7d-cde5683e7405" type="unittest">
+    /// `verify --web --full` builds, installs and measures the merge build of the browser app,
+    /// with `--all` the release build, and without `--full` the quick one: each time the same
+    /// one in the build, in `xtask web` and in the step's name.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_merge_measures_the_merge_build_and_a_release_its_own() {
+        let env = Env::new(crate::root(), 2, None);
+        for (full, all, name, build, web) in [
+            (false, false, "quick", "--profile quick", "web --quick"),
+            (false, true, "quick", "--profile quick", "web --quick"),
+            (true, false, "merge", "--profile merge", "web --merge"),
+            (true, true, "release", "--release", "web"),
+        ] {
+            for ci_wasm in [None, Some("1.2.3")] {
+                let opts = options(full, all);
+                let plan = env.plan(&opts, changed::ALL, None, ci_wasm, ci_wasm, None);
+                let command = |steps: &[Step], name: &str| {
+                    let step = steps.iter().find(|s| s.name == name);
+                    match &step.unwrap_or_else(|| panic!("no step {name}")).action {
+                        Action::Cmd(c) => {
+                            let args = c.get_args().map(|a| a.to_string_lossy());
+                            args.collect::<Vec<_>>().join(" ")
+                        }
+                        Action::Check(_) => unreachable!(),
+                    }
+                };
+                let built = command(&plan.lanes[3], &format!("web: wasm build ({name})"));
+                let target = format!("--target wasm32-unknown-unknown {build}");
+                assert!(built.contains(&target), "{built}");
+                assert_eq!(command(&plan.web_tail, "xtask web"), web);
+            }
+        }
+    }
+
+    /// <tyr-item id="9fb70fbe-89bf-4ddf-bb26-96106b3d725f" type="unittest">
+    /// The self-test's events are those the tests of the run with the default features kept,
+    /// which alone are told where, and those of a run for them when the tests kept none or
+    /// what they kept is no self-test's; that run's failure fails the step.
+    /// <tyr-link type="verifies" target="bbccba95-b8e4-4993-a192-ccdcb36d7c40"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_tests_self_test_gives_its_events() {
+        let env = Env::new(crate::root(), 2, None);
+        let plan = env.plan(&options(true, true), changed::ALL, None, None, None, None);
+        let told: Vec<&str> = (plan.lanes.iter().flatten().chain(&plan.web_tail))
+            .filter(|s| match &s.action {
+                Action::Cmd(c) => c.get_envs().any(|(k, _)| k == KEEP_SELF_TEST),
+                Action::Check(_) => false,
+            })
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(told, ["test: libraries", "test: program"]);
+        // The variable that the test reads.
+        let test = include_str!("../../crates/tyr/tests/cli/selftest.rs");
+        assert!(test.contains(&format!("var_os(\"{KEEP_SELF_TEST}\")")));
+
+        let dir = std::env::temp_dir().join(format!("xtask-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (kept, cases) = (dir.join("kept.log"), dir.join("cases.log"));
+        // Stands in for tyr: one command that passes and one that fails.
+        let cargo = |arg: &str| {
+            let mut c = Command::new(&env.cargo);
+            c.arg(arg);
+            c
+        };
+        let (runs, fails) = (|| cargo("--version"), || cargo("--no-such-flag"));
+        let again = "the self-test run again for its events";
+        assert_eq!(self_test_events(&kept, &cases, runs()), Ok(again));
+        assert!(self_test_events(&kept, &cases, fails()).is_err());
+        std::fs::write(&kept, "").unwrap();
+        assert_eq!(self_test_events(&kept, &cases, runs()), Ok(again));
+        assert!(!cases.exists());
+        let events = "<tyr-event-source type=\"self-test\" tyr=\"1\"/>\n";
+        std::fs::write(&kept, events).unwrap();
+        let said = self_test_events(&kept, &cases, fails()).unwrap();
+        assert_eq!(said, "the self-test's events kept by the tests");
+        assert_eq!(std::fs::read_to_string(&cases).unwrap(), events);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// <tyr-item id="e6cbbad8-25ab-4db9-ab8b-14b288dc7f46" type="unittest" runs_on="linux, macos">

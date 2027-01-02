@@ -1,6 +1,7 @@
-//! By how much the browser app grew since `main`: the sizes of the app's release build at
-//! each commit `verify --web --full` ran on, in `tyr-web-size.tsv` of git's common folder,
-//! which every worktree of the clone shares. Nothing to commit and nothing to merge.
+//! By how much the browser app grew since `main`: the sizes of the app at each commit
+//! `verify --web --full` ran on, in git's common folder, which every worktree of the clone
+//! shares: the merge build's in `tyr-web-size-merge.tsv`, the release build's (`--all`) in
+//! `tyr-web-size.tsv`, since the one is larger than the other of the same commit. Nothing to commit and nothing to merge.
 //! A branch that is verified before it becomes `main` leaves `main`'s size there. It only
 //! tells; the budgets are what refuses.
 
@@ -9,9 +10,18 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::changed::{git, needs};
+use crate::WebProfile;
 
-/// A file of sizes, a line for each measured commit: its id, the bytes, the bytes gzipped.
-const FILE: &str = "tyr-web-size.tsv";
+/// The file of sizes of a build, a line for each measured commit: its id, the bytes, the
+/// bytes gzipped.
+fn name(build: WebProfile) -> &'static str {
+    match build {
+        WebProfile::Release => "tyr-web-size.tsv",
+        WebProfile::Merge => "tyr-web-size-merge.tsv",
+        // Never measured against a budget.
+        WebProfile::Quick | WebProfile::Dev => "tyr-web-size-other.tsv",
+    }
+}
 /// Growth of this many bytes gzipped is more than most branches have.
 const MUCH: i64 = 20_000;
 
@@ -21,15 +31,15 @@ pub struct Size {
     pub gzip: u64,
 }
 
-/// What the step says of the size `now` of the app built in `root`: how much more than at
+/// What the step says of the size `now` of the app built in `root` as `build`: how much more than at
 /// the newest commit of `main` this work is based on whose size is known, and what is left
 /// of the `budget` gzipped. Keeps `now` for the commit checked out, if the app was built from
 /// exactly that.
-pub fn since_main(root: &Path, now: Size, budget: u64) -> String {
+pub fn since_main(root: &Path, build: WebProfile, now: Size, budget: u64) -> String {
     let free = budget.saturating_sub(now.gzip) as f64 / 1000.0;
-    let grown = known(root).and_then(|known| before(root, &known));
+    let grown = known(root, build).and_then(|known| before(root, &known));
     // Written down after the older ones are read; a failure hides none of them.
-    let kept = keep(root, now);
+    let kept = keep(root, build, now);
     let mut said = match grown {
         Err(why) => format!("growth not known: {why}; {free:.0} kB gzip free"),
         Ok((commit, then, unmeasured)) => {
@@ -56,14 +66,16 @@ pub fn since_main(root: &Path, now: Size, budget: u64) -> String {
     said
 }
 
-fn file(root: &Path) -> Result<PathBuf, String> {
+fn file(root: &Path, build: WebProfile) -> Result<PathBuf, String> {
     let dir = git(root, &["rev-parse", "--git-common-dir"])?;
-    Ok(root.join(dir.trim_end_matches(['\n', '\r'])).join(FILE))
+    Ok(root
+        .join(dir.trim_end_matches(['\n', '\r']))
+        .join(name(build)))
 }
 
 /// The sizes kept, by commit; a commit measured twice has its last.
-fn known(root: &Path) -> Result<HashMap<String, Size>, String> {
-    let path = file(root)?;
+fn known(root: &Path, build: WebProfile) -> Result<HashMap<String, Size>, String> {
+    let path = file(root, build)?;
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -97,14 +109,14 @@ fn before(root: &Path, known: &HashMap<String, Size>) -> Result<(String, Size, u
 
 /// Writes the size down for the commit checked out, unless a file the app may be built from
 /// is not as committed.
-fn keep(root: &Path, now: Size) -> Result<(), String> {
+fn keep(root: &Path, build: WebProfile, now: Size) -> Result<(), String> {
     let status = git(root, &["status", "--porcelain", "--no-renames", "-z"])?;
     let mut files = status.split('\0').filter_map(|f| f.get(3..));
     if files.any(|f| needs(f).web) {
         return Ok(());
     }
     let head = git(root, &["rev-parse", "HEAD"])?;
-    let path = file(root)?;
+    let path = file(root, build)?;
     let line = format!("{}\t{}\t{}\n", head.trim(), now.raw, now.gzip);
     // In one write at the end: verifies of several worktrees at once keep all lines.
     std::fs::OpenOptions::new()
@@ -124,6 +136,7 @@ mod tests {
     /// work whose size is known, not against what `main` got meanwhile, and from 20 kB on it
     /// asks for the reason, unless commits of `main` between were never measured. Nothing known is said. A size is written down for the commit
     /// built, from any worktree into one file, and not while a file of the app is changed.
+    /// The sizes of the merge build and of the release build are never compared.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -142,9 +155,10 @@ mod tests {
             g(at, &["commit", "-q", "--allow-empty", "-m", name]);
             g(at, &["rev-parse", "HEAD"]).trim()[..8].to_string()
         };
-        let told = |at: &Path, raw, gzip| since_main(at, Size { raw, gzip }, 2_400_000);
+        let merge = WebProfile::Merge;
+        let told = |at: &Path, raw, gzip| since_main(at, merge, Size { raw, gzip }, 2_400_000);
         let lines = || {
-            let kept = std::fs::read_to_string(main.join(".git").join(FILE)).unwrap();
+            let kept = std::fs::read_to_string(main.join(".git").join(name(merge))).unwrap();
             kept.lines().count()
         };
 
@@ -163,6 +177,14 @@ mod tests {
             told(&main, 5_010_000, 2_104_000),
             format!("+4.0 kB gzip, +10.0 kB raw since {one}; 296 kB gzip free")
         );
+        let release = Size {
+            raw: 4_950_000,
+            gzip: 2_070_000,
+        };
+        assert!(
+            since_main(&main, WebProfile::Release, release, 2_400_000)
+                .starts_with("growth not known: no size of main")
+        );
         commit(&main, "never measured");
         let work_dir = work.to_str().unwrap();
         g(&main, &["worktree", "add", "-q", "-b", "work", work_dir]);
@@ -179,7 +201,7 @@ mod tests {
         );
         // As if the commit the work is based on had been measured after all.
         let base = g(&work, &["rev-parse", "HEAD~1"]);
-        let kept = main.join(".git").join(FILE);
+        let kept = main.join(".git").join(name(merge));
         let text = std::fs::read_to_string(&kept).unwrap();
         std::fs::write(&kept, format!("{text}{}\t5010000\t2104000\n", base.trim())).unwrap();
         assert_eq!(lines(), 5);

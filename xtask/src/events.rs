@@ -1606,7 +1606,8 @@ mod tests {
     /// in the test and web jobs) and keeps its output; its evidence job, after both,
     /// writes the self-test's events, runs `--check` and `tyr events --strict` over every
     /// file and per system over its own, and keeps the files 90 days. A release writes the self-test's events on each target, judges
-    /// them with CI's in a job that `publish` needs, and reports them.
+    /// them with CI's in a job that `publish` needs, and reports them; `publish` also needs
+    /// every crate's tests without the front ends, which neither a merge nor CI runs.
     /// <tyr-link type="verifies" target="94e04b87-a1c9-4ce0-be19-f87dd7197ab8"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1667,8 +1668,12 @@ mod tests {
         ] {
             assert!(evidence.contains(want), "{want} in\n{evidence}");
         }
+        assert!(
+            job(&release, "every-test")
+                .contains("run: cargo test --workspace --no-default-features --locked")
+        );
         let publish = job(&release, "publish");
-        assert!(publish.contains("needs: [meta, build, self-test, evidence]"));
+        assert!(publish.contains("needs: [meta, every-test, build, self-test, evidence]"));
         assert!(publish.contains("name: release-evidence"));
     }
 }

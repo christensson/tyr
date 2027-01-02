@@ -15,6 +15,7 @@ use super::*;
 /// that expect an error. `--events` writes the run as events that `tyr events` reads with tyr's
 /// own model: every case of tyr's passes, but on Windows the cases of symbolic links and
 /// file modes are not run and their events are not concluded; no problem in the events.
+/// Passed, it leaves them where `cargo xtask verify` asks for them.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
 /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
@@ -193,6 +194,11 @@ fn self_test_passes_on_this_binary() {
     // The digest is of the results alone: equal results give an equal digest.
     let digest = tyr_core::model::sha256_hex(results.to_string().as_bytes());
     assert_eq!(report["results_sha256"], json!(digest));
+    // `cargo xtask verify` judges these events rather than run the self-test once more.
+    // Last, so that a run found wrong leaves none.
+    if let Some(keep) = std::env::var_os("TYR_TEST_KEEP_SELF_TEST") {
+        std::fs::copy(dir.join("ev.log"), keep).unwrap();
+    }
 }
 
 /// <tyr-item id="c259d05c-13f6-42fc-a111-41b836ec37f4" type="integrationtest">

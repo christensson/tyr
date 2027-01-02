@@ -19,11 +19,14 @@
 //! that changed into `crates/tyr-server/assets`, which `tyr-server` embeds. The release
 //! build is the one that ships (fat LTO, about 90 s after a change); `--quick` builds
 //! the app's `quick` profile, the release build without LTO and in parallel (seconds
-//! after a change, a larger file: what `verify --web` uses), and `--dev` a debug build.
+//! after a change, a larger file: what `verify --web` uses), `--merge` its `merge` profile
+//! (fat LTO too, in 16 units: a third of the time, about 1 % larger; what `verify --web
+//! --full` holds to the size budget), and `--dev` a debug build. CI and releases build
+//! with no flag.
 //!
 //! Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` of the version in
 //! `crates/tyr-web/Cargo.lock` (`cargo install wasm-bindgen-cli --version V`). The release
-//! build also runs `wasm-opt` (binaryen) of the version CI pins: without it the build
+//! and the merge build also run `wasm-opt` (binaryen) of the version CI pins: without it the build
 //! still succeeds, says so, and its wasm is 8 % larger than the one CI checks against the
 //! size budget, which `verify --web --full` therefore refuses to check.
 
@@ -36,10 +39,12 @@ mod release;
 mod verify;
 
 const USAGE: &str = "usage:
-  cargo xtask web [--quick|--dev]
+  cargo xtask web [--quick|--merge|--dev]
   builds the web UI into crates/tyr-server/assets: the release build, or with
-  --quick the same without LTO (seconds after a change, a larger file), or with
-  --dev a debug build
+  --quick the same without LTO (seconds after a change, a larger file), with
+  --merge the release build in 16 units (a third of its time, about 1 % larger:
+  what `verify --web --full` measures; not for a release), or with --dev a
+  debug build
 ";
 
 fn main() -> ExitCode {
@@ -116,6 +121,9 @@ fn verify_options(args: &[String]) -> Option<verify::Options> {
 enum WebProfile {
     /// `--release`: what ships, and what the size budget is for.
     Release,
+    /// The app's `merge` profile: the release build in 16 units, sooner built and about 1 %
+    /// larger, which a merge is held to the budget with. Never what ships.
+    Merge,
     /// The app's `quick` profile: release without LTO, incremental.
     Quick,
     /// A debug build.
@@ -127,6 +135,7 @@ impl WebProfile {
     fn dir(self) -> &'static str {
         match self {
             WebProfile::Release => "release",
+            WebProfile::Merge => "merge",
             WebProfile::Quick => "quick",
             WebProfile::Dev => "debug",
         }
@@ -136,6 +145,7 @@ impl WebProfile {
     fn xtask_flag(self) -> Option<&'static str> {
         match self {
             WebProfile::Release => None,
+            WebProfile::Merge => Some("--merge"),
             WebProfile::Quick => Some("--quick"),
             WebProfile::Dev => Some("--dev"),
         }
@@ -145,18 +155,36 @@ impl WebProfile {
     fn cargo_args(self) -> &'static [&'static str] {
         match self {
             WebProfile::Release => &["--release"],
+            WebProfile::Merge => &["--profile", "merge"],
             WebProfile::Quick => &["--profile", "quick"],
             WebProfile::Dev => &[],
         }
     }
+
+    /// What the build is called where its size is told.
+    fn name(self) -> &'static str {
+        match self {
+            WebProfile::Release => "the release build",
+            WebProfile::Merge => "the merge build (release in 16 units, not what ships)",
+            WebProfile::Quick => "the quick build (without LTO, not what ships)",
+            WebProfile::Dev => "a debug build",
+        }
+    }
+
+    /// Optimised as a whole, so that its size and what it holds tell of the release build:
+    /// `wasm-opt` runs on it, and a library that only the program needs is refused.
+    fn measured(self) -> bool {
+        matches!(self, WebProfile::Release | WebProfile::Merge)
+    }
 }
 
-/// `--quick` or `--dev` (not both), else the release build; `None` for anything else.
+/// One of `--quick`, `--merge` and `--dev`, else the release build; `None` for anything else.
 fn web_profile(args: &[String]) -> Option<WebProfile> {
     let mut profile = WebProfile::Release;
     for a in args {
         let next = match a.as_str() {
             "--quick" => WebProfile::Quick,
+            "--merge" => WebProfile::Merge,
             "--dev" => WebProfile::Dev,
             _ => return None,
         };
@@ -330,7 +358,7 @@ fn web(profile: WebProfile) -> Result<(), String> {
         "--out-name",
         "tyr-web",
     ]);
-    let optimise = profile == WebProfile::Release && wasm_opt_version().is_some();
+    let optimise = profile.measured() && wasm_opt_version().is_some();
     if profile != WebProfile::Dev && !optimise {
         // Function names for stack traces: over two thirds of the file. A panic still
         // logs its message. wasm-opt orders the functions by them first, then drops them.
@@ -341,7 +369,7 @@ fn web(profile: WebProfile) -> Result<(), String> {
     let bg = stage.join("tyr-web_bg.wasm");
     // Not for the quick build: it is for trying the app, and wasm-opt's seconds would
     // be most of its time.
-    if profile == WebProfile::Release {
+    if profile.measured() {
         if optimise {
             // While the functions still have their names.
             let named = std::fs::read(&bg).map_err(|e| format!("{}: {e}", bg.display()))?;
@@ -369,8 +397,9 @@ fn web(profile: WebProfile) -> Result<(), String> {
     sync_dir(&stage, &out)?;
     let wasm = std::fs::read(&bg).unwrap_or_default();
     println!(
-        "built {} ({} kB wasm, {} kB gzip)",
+        "built {}: {}, {} kB wasm, {} kB gzip",
         out.display(),
+        profile.name(),
         wasm.len() / 1024,
         gzip_size(&wasm) / 1024
     );
@@ -665,6 +694,61 @@ mod tests {
         assert_eq!(std::fs::read_to_string(out.join("d/b")).unwrap(), "new");
         assert_eq!(std::fs::read_dir(out.join("d")).unwrap().count(), 1);
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// <tyr-item id="de58f0e0-d9d3-4a03-9cb5-b8708aba9bbb" type="unittest">
+    /// What ships is the release build of the browser app: every workflow builds it, and the
+    /// merge build, which differs from it in the number of units alone, is chosen only by its
+    /// flag and never built into the release build's place.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_ships_is_the_release_build() {
+        let profile = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            web_profile(&args).map(|p| (p.dir(), p.cargo_args()))
+        };
+        assert_eq!(profile(&[]), Some(("release", &["--release"][..])));
+        assert_eq!(
+            profile(&["--merge"]),
+            Some(("merge", &["--profile", "merge"][..]))
+        );
+        assert_eq!(profile(&["--merge", "--quick"]), None);
+
+        let mut builds = Vec::new();
+        for file in std::fs::read_dir(root().join(".github/workflows")).unwrap() {
+            let file = file.unwrap();
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            // Comments may name the other builds.
+            for line in text.lines().filter(|l| !l.trim().starts_with('#')) {
+                assert!(!line.contains("--profile"), "{line}");
+                if line.contains("xtask web") {
+                    assert_eq!(line.trim(), "run: cargo xtask web");
+                    builds.push(file.file_name().into_string().unwrap());
+                }
+            }
+        }
+        builds.sort();
+        assert_eq!(builds, ["build.yml", "ci.yml"]);
+
+        let app = include_str!("../../crates/tyr-web/Cargo.toml");
+        let settings = |name: &str| -> Vec<&str> {
+            let table = format!("\n[profile.{name}]\n");
+            let from = &app[app.find(&table).unwrap() + table.len()..];
+            let lines = from.lines().take_while(|l| !l.starts_with('['));
+            lines
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect()
+        };
+        let release = [
+            "opt-level = \"z\"",
+            "lto = true",
+            "codegen-units = 1",
+            "panic = \"abort\"",
+        ];
+        assert_eq!(settings("release"), release);
+        let merge = ["inherits = \"release\"", "codegen-units = 16"];
+        assert_eq!(settings("merge"), merge);
     }
 
     /// <tyr-item id="6253ba91-cb8c-4669-8b16-42d01e01dbe9" type="unittest">

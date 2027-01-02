@@ -17,16 +17,25 @@ what every change needs, common pitfalls.
   `build.yml` builds the four targets' archives from one commit for `dev-release.yml`
   (after CI passes on main, or by hand; replaces the `dev` pre-release, README
   "Development builds") and `release.yml` (a signed tag `vX.Y.Z`: release-check, build,
-  `tyr self-test` per target, CI's events of the commit judged, publish; by hand a dry
+  every test without the front ends, `tyr self-test` per target, CI's events of the commit judged, publish; by hand a dry
   run; ADR 0043).
 
 ## Pitfalls
 - `verify`: without `--full` it leaves out, and names, the compiling steps that no file changed
-  since `main` is built into (`xtask/src/verify/changed.rs`) and, without default features, the CLI tests that end the same in both builds
-  (`verify/slim.rs`); `--all` runs them.
+  since `main` is built into (`xtask/src/verify/changed.rs`). Without default features it leaves
+  out, with `--full` too, the tests that the default lane ran and that end the same: those of the
+  CLI that `verify/slim.rs` finds (CI runs them) and the libraries', which have no features
+  (release.yml's `every-test` runs them). `--all` leaves out nothing.
+- `verify --web --full` holds the app's **merge build** (`xtask web --merge`, profile `merge`:
+  fat LTO in 16 units, a third of the time, about 1 % larger) to the release build's budgets.
+  CI, releases and `cargo xtask web` make the release build, and so does `--web --full --all`,
+  which is what to run before a release. Sizes are kept and compared per build
+  (`verify/growth.rs`).
+- "test events" takes the self-test's events that `self_test_passes_on_this_binary` keeps in
+  `target/verify/` (`TYR_TEST_KEEP_SELF_TEST`), and says so; without them it runs the self-test.
 - Web: `cargo xtask web` builds `crates/tyr-web` into `crates/tyr-server/assets/`
   (git keeps only the folder), which build.rs embeds: rebuild tyr after it. `verify --web`
-  leaves the larger `--quick` build embedded: run `cargo xtask web` before a release build of
+  leaves the larger `--quick` build embedded, with `--full` the `--merge` build: run `cargo xtask web` before a release build of
   tyr.
   Without assets a placeholder page is served (`TYR_REQUIRE_WEB=1` fails the build
   instead).

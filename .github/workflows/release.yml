@@ -1,6 +1,6 @@
 # Releases: a signed tag vX.Y.Z on main, pushed after CI passed on its commit, is checked
 # (`cargo xtask release-check`, the tag's signature against .github/allowed_signers on
-# main), built for every target through build.yml, self-tested on each target on a system
+# main), tested without the front ends in full, built for every target through build.yml, self-tested on each target on a system
 # of its kind, and published with SHA256SUMS, the self-test reports and their digests
 # (RESULTS), the validation bundle, tyr's own test results on the commit (CI's and the
 # self-tests' events, judged and reported: ADR 0045) and a build provenance attestation;
@@ -104,6 +104,22 @@ jobs:
           path: ${{ runner.temp }}/bundle/*
           if-no-files-found: error
           retention-days: 7
+
+  # Every test of every crate without the optional front ends: of these CI runs tyr's alone,
+  # and `cargo xtask verify` the libraries' only with --all, since their code has no features.
+  # With CI's run on the commit (its release build of the browser app and its size budgets
+  # too) a release then lacks nothing that a merge left out.
+  every-test:
+    name: every test without the front ends
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: Test without optional frontends, every crate
+        run: cargo test --workspace --no-default-features --locked --no-fail-fast
 
   build:
     needs: meta
@@ -224,7 +240,7 @@ jobs:
 
   publish:
     name: publish the release
-    needs: [meta, build, self-test, evidence]
+    needs: [meta, every-test, build, self-test, evidence]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # Its protection rules (who may approve, from which tags) are the repository's settings:

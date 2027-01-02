@@ -35,10 +35,16 @@ panic = "abort"
 
 # `cargo xtask web --quick` and `cargo xtask verify --web`: the release build without
 # LTO, in parallel and incremental: seconds after a change instead of a minute and a
-# half, and about 30 % larger. The 6 MB budget is for the release build (`verify --web
-# --full`, CI).
+# half, and about 30 % larger.
 [profile.quick]
 inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# `cargo xtask web --merge` and `cargo xtask verify --web --full`: the release build in 16
+# units, in about a third of its time and 1 to 2 % larger. A merge holds it to the budgets
+# of the release build (6 MB, 2.4 MB gzipped), which CI checks itself. Never what ships.
+[profile.merge]
+inherits = "release"
+codegen-units = 16

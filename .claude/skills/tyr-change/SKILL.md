@@ -61,17 +61,19 @@ stays the full build). With default features the libraries' tests run beside the
 removing in a headless Chrome of their own, left out and named where there is no Chrome
 (`TYR_CHROME` names one). A renamed button breaks them: they find a control by the name a screen
 reader gets. By hand, after `cargo xtask web --quick`: `cargo test -p tyr --test browser -- --ignored`.
-Without `--full` two things are left out, and named; CI and `--full` run them, `--all` here too:
-- **Steps the change cannot touch**, by the files changed since `main`, committed or not
+Two things are left out, and named; `--all` runs them:
+- Without `--full`: **steps the change cannot touch**, by the files changed since `main`, committed or not
   (`xtask/src/verify/changed.rs`): only documents leave out clippy, the lane without default
   features and the app's clippy and build; only the app (and documents) clippy and that lane;
   only `crates/tyr/src` and `tests` (and documents) the app's clippy and build. Any other file,
   a removed one, or nothing changed: every step. The tests of the default lane, xtask and the
   app always run, since they read the whole repository.
-- **CLI tests that end the same without the front ends** (`verify/slim.rs`): only those with
+- With `--full` too: **tests that end the same without the front ends**, which the default lane
+  ran. The libraries' (no features; a release's workflow runs them again), and the CLI's but for
+  those `verify/slim.rs` finds (CI runs them all again): only those with
   `tui`, `mcp`, `webui`, `rendered` or `"point` in their code, or `feature = `, run a second
   time. A new `#[cfg(feature = …)]` inside code both builds have goes into its `GATES`, which
-  a test asks for. clippy looks at `tyr` alone there, as CI's: the libraries have no features.
+  a test asks for. clippy looks at `tyr` alone there, as CI's, and with `--full` at every crate.
 
 `--web` adds the browser app (fmt, test, clippy native and wasm32, its quick build, `xtask
 web --quick`, in seconds after a change, with its size shown; tyr rebuilt with it); `--full`
@@ -82,12 +84,14 @@ clippy flags what a newer one may not), as CI's clippy step runs it: without the
 (`--target`, in `target/cross`: `cfg` code Linux never compiles; it needs `rustup target add
 --toolchain 1.93.1 x86_64-pc-windows-gnu x86_64-apple-darwin`), and with `--web` the app's
 clippy on that Rust, native and wasm32 (`rustup target add --toolchain 1.93.1
-wasm32-unknown-unknown`), and its release build and its budgets (6 MB, 2.4 MB gzipped)
-instead of the quick build (sizes raw and gzip shown, and the growth since `main`; the budgets need the release build on
-that Rust and wasm-opt of binaryen as CI pins it, `crates/tyr-web/AGENTS.md`). A failing
+wasm32-unknown-unknown`), and its merge build (`xtask web --merge`: the release build in 16
+units, a third of the time, about 1 % larger) held to the release build's budgets (6 MB, 2.4 MB gzipped)
+instead of the quick build (sizes raw and gzip shown, and the growth since `main`; the budgets need a build on
+that Rust and wasm-opt of binaryen as CI pins it, `crates/tyr-web/AGENTS.md`). `--web --full
+--all` makes the release build itself, as CI does: for a release. A failing
 step shows the end of its output; all of it is in `target/verify/`. Its last step, "test
 events", writes the tests' results as events per test item in `target/tyr-events/` and
-judges them with `tyr events` (`--strict` with `--web`): a test without an item or an item
+judges them with `tyr events` (`--strict` with `--web`; the self-test's are those its test kept): a test without an item or an item
 whose test never reported fails it (`cargo xtask test-events --check` lists them). Leave
 `--jobs` at its default (70 % of the cores, split over the lanes, half of them to the web
 lane with `--web`); when several agents verify at once, the orchestrator gives each

@@ -285,18 +285,21 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
    one section for it that starts with "Classified uses", has no heading twice and is no longer than a release's text
    may be, and every case whose expected report changed since the previous release is named in that section (`cargo xtask
    release-check`);
-2. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS
+2. runs every test of every crate without the optional front ends (CI runs the program's,
+   which alone has them; before a merge those that end the same are not run twice); a failure
+   stops the release;
+3. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS
    (universal), with the commit built into `tyr --version`; those for Linux hold C code, the
    allocator mimalloc, compiled in the same step ([ADR
    0072](adr/0072-the-linux-program-brings-its-allocator.md));
-3. runs `tyr self-test` on each target on a system of that kind (both slices of the macOS
+4. runs `tyr self-test` on each target on a system of that kind (both slices of the macOS
    binary), writing its events too; a failure stops the release;
-4. takes the results of tyr's own tests that CI kept for the commit (the default lane on
+5. takes the results of tyr's own tests that CI kept for the commit (the default lane on
    Linux, macOS and Windows, the others on Linux;
    [ADR 0045](adr/0045-own-tests-as-events.md)) with the self-tests' events, and stops unless
    `tyr events --strict` passes on them. CI keeps them 90 days: a tag pushed later needs CI
    run on its commit again;
-5. publishes the archives, `SHA256SUMS`, the self-test reports and events of every target,
+6. publishes the archives, `SHA256SUMS`, the self-test reports and events of every target,
    `tyr-test-events-VERSION.tar.gz` (the events judged), `tyr-evidence-VERSION.md` and
    `.json` (`tyr report --events` on them: each requirement's status from the tests and
    cases that verify it), `RESULTS` (each target's `results_sha256`),

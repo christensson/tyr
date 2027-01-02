@@ -312,8 +312,9 @@ skills in `.claude/skills/`; `skills/tyr-requirements` is the skill shipped to u
 cargo xtask verify                          # fmt, clippy, test, check --strict, coverage,
                                             # the test results as events; without the steps
                                             # that the change cannot touch (--all: with them)
-cargo xtask verify --web --full             # also the web UI (release wasm and its size
-                                            # budget) and CI's feature matrix
+cargo xtask verify --web --full             # before a merge: also the web UI (its size held
+                                            # to the budget) and CI's feature matrix
+cargo xtask verify --web --full --all       # before a release: nothing left out
 cargo build -p tyr --no-default-features   # CLI only
 cargo xtask test-events run default -- --workspace --locked
                                             # one lane of tests, kept in target/tyr-events
@@ -329,10 +330,13 @@ the browser tests, in a headless Chrome of their own; where there is none, it sa
 are left out.
 It leaves out, and names, what a change cannot touch: clippy, the lane without default
 features and the browser app's clippy and build, when no file changed since `main` is built
-into them (a file it does not know, a removed one or a changed `Cargo.toml` runs every step),
-and in the lane without default features the tests of the command line that end the same in
-both builds. CI and `--full` run all of it, and so does `--all`.
-`--web` adds the browser app's checks and quick build; `--full` adds CI's feature matrix,
+into them (a file it does not know, a removed one or a changed `Cargo.toml` runs every step;
+so does `--full`), and in the lane without default features, with `--full` too, the tests that
+end the same in both builds: the libraries' and most of the command line's. `--all` runs all
+of it.
+`--web` adds the browser app's checks and quick build, which `--full` replaces with the release
+build in 16 units (a third of the time, about 1 % larger) and `--full --all` with the release
+build itself; `--full` adds CI's feature matrix,
 tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for
 Windows and macOS when those targets are installed. Its last step, "test events", turns
 the output of the tests it ran and `tyr self-test --events` into events per test item in
