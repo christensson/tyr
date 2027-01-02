@@ -776,6 +776,8 @@ pub struct Wizard {
     /// The hash of each item answered, and of the one it started from, as they were then: a new
     /// link counts as reviewed only against that text ([`App::note_read`]).
     read: std::collections::BTreeMap<String, String>,
+    /// For a file answered, whether it was there then: chosen from a list, or typed and found.
+    there: std::collections::BTreeMap<String, bool>,
 }
 
 impl Wizard {
@@ -796,6 +798,7 @@ impl Wizard {
             like: None,
             seen: None,
             read: Default::default(),
+            there: Default::default(),
             prompt: Prompt::Input(Input {
                 title: String::new(),
                 hint: String::new(),
@@ -2249,6 +2252,9 @@ impl App {
                                 if matches!(w.prompt, Prompt::Pick(_)) {
                                     self.note_read(&mut w, &a);
                                 }
+                                let there = matches!(w.prompt, Prompt::Pick(_))
+                                    || place::in_root(&self.ws, &a).exists();
+                                w.there.insert(a.clone(), there);
                                 w.answers.push(a);
                                 // A field of several lines is written in your editor.
                                 if let Some(e) = self.long_field_edit(&w) {

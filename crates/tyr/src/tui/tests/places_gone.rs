@@ -228,3 +228,100 @@ fn a_listed_document_that_is_gone_is_no_new_file() {
         assert_eq!(error.as_deref(), Some(gone));
     }
 }
+
+/// <tyr-item id="f27131fe-ccf6-41b5-9077-792a5fecee2c" type="unittest">
+/// A file typed for a new item downstream is made, also where no file is listed. One that
+/// another program made meanwhile is written into only after one more Enter, which says so,
+/// and one that was there when it was typed is not made anew.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_typed_file_is_what_it_was_when_typed() {
+    // No file may hold a test: the path is asked for at once.
+    let (d, mut app) = probes();
+    let model = d.path().join("tyr-model.yaml");
+    let only_t = text_of(&model).replace("'*.c', ", "");
+    for f in ["probe.c", "other.c"] {
+        std::fs::remove_file(d.path().join(f)).unwrap();
+    }
+    write_later(&model, &only_t);
+    app.rescan().unwrap();
+    app.focus_key_for_test("1aaaaaaa");
+    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).0, "New test: another file");
+    answer(&mut app, "t/new.c");
+    answer(&mut app, "Hot.");
+    assert!(app.status.starts_with("created "), "{}", app.status);
+
+    let typed_file = |app: &mut App, file: &str| {
+        app.focus_key_for_test("SYS-1");
+        press(app, KeyCode::Char('c'));
+        press(app, KeyCode::Enter);
+        press(app, KeyCode::End);
+        press(app, KeyCode::Enter);
+        answer(app, file);
+        answer(app, "Glow");
+        press(app, KeyCode::Enter);
+        typed(app, "A");
+    };
+    let (d, mut app) = chapters();
+    let pump = reqs(&d, "pump.md");
+    typed_file(&mut app, "reqs/pump.md");
+    let theirs = "Their pump.\n";
+    write_later(&pump, theirs);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(text_of(&pump), theirs, "{}", app.status);
+    let (title, value, error) = question(&app);
+    assert_eq!(title, "New sw_req: another file");
+    assert_eq!(value, "reqs/pump.md");
+    let said = "reqs/pump.md is there by now: enter writes into it";
+    assert_eq!(error.as_deref(), Some(said));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created "), "{}", app.status);
+    assert!(text_of(&pump).starts_with(theirs));
+
+    typed_file(&mut app, "reqs/plain.md");
+    std::fs::remove_file(reqs(&d, "plain.md")).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(!reqs(&d, "plain.md").exists(), "{}", app.status);
+    let gone = "reqs/plain.md is gone: choose another";
+    assert_eq!(question(&app).2.as_deref(), Some(gone));
+}
+
+/// <tyr-item id="f8063bf1-f6b7-4e1d-988f-eabad9627806" type="unittest">
+/// A move refused at a document gone through on the way to another asks for a document again;
+/// "another document" in the places of the next one asks too, and moves nothing to the place
+/// chosen before.
+/// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
+/// </tyr-item>
+#[test]
+fn another_document_never_moves_to_the_place_before() {
+    let (d, mut app) = chapters();
+    let (pedal, system) = (reqs(&d, "pedal.md"), reqs(&d, "system.md"));
+    write_later(&reqs(&d, "pump.md"), "# Pump\n\nWords.\n");
+    app.rescan().unwrap();
+    app.focus_key_for_test("SW-PED-1");
+    let before = (text_of(&pedal), text_of(&system));
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('m'));
+    let other = |app: &mut App| {
+        press(app, KeyCode::End);
+        press(app, KeyCode::Enter);
+    };
+    other(&mut app);
+    answer(&mut app, "plain");
+    other(&mut app);
+    answer(&mut app, "system");
+    typed(&mut app, "after SYS-1");
+    std::fs::remove_file(reqs(&d, "plain.md")).unwrap();
+    app.lock_wait = std::time::Duration::from_millis(50);
+    let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+    press(&mut app, KeyCode::Enter);
+    drop(held);
+    assert_eq!(question(&app).0, "Move SW-PED-1: which document");
+    answer(&mut app, "pump");
+    other(&mut app);
+    assert_eq!(question(&app).0, "Move SW-PED-1: which document");
+    assert_eq!((text_of(&pedal), text_of(&system)), before);
+}

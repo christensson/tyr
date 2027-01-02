@@ -1257,14 +1257,20 @@ impl App {
         Ok(())
     }
 
-    /// Refuse the last of `answers`, a file chosen from a list, once it is gone: only one that
-    /// was typed is made.
-    pub(super) fn still_listed(&self, answers: &[String]) -> Result<()> {
-        let [before @ .., file] = answers else {
-            return Ok(());
-        };
-        if before.last().is_none_or(|b| b != NEW_OPT) && !in_root(&self.ws, file).exists() {
+    /// Refuse the file answered in `w` that was there then and is gone: it is not made anew.
+    pub(super) fn still_there(&self, w: &Wizard, file: &str) -> Result<()> {
+        if w.there.get(file) == Some(&true) && !in_root(&self.ws, file).exists() {
             anyhow::bail!("{file} is gone: choose another");
+        }
+        Ok(())
+    }
+
+    /// The same, and a new file typed that another program made meanwhile: nobody chose to
+    /// write into that one.
+    pub(super) fn as_answered(&self, w: &Wizard, file: &str) -> Result<()> {
+        self.still_there(w, file)?;
+        if w.there.get(file) == Some(&false) && in_root(&self.ws, file).exists() {
+            anyhow::bail!("{file} is there by now: enter writes into it");
         }
         Ok(())
     }

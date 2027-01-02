@@ -838,7 +838,7 @@ impl App {
                 value: String::new(),
             }),
             Some(file) => {
-                self.still_listed(&w.answers)?;
+                self.still_there(w, file)?;
                 Prompt::Pick(self.move_picker(items, file)?)
             }
             None => {

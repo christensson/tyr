@@ -386,8 +386,9 @@ impl App {
         let e = match &refused {
             Some((n, early)) => {
                 let mut later = w.answers.split_off(*n);
-                // A value is the answer for its field only.
-                if w.kind != WizardKind::SetField {
+                // A value is the answer for its field only, and what follows a file in a move
+                // leads to a place in that file.
+                if !matches!(w.kind, WizardKind::SetField | WizardKind::Move) {
                     later.append(&mut w.later);
                     // A place is one of the file answered before it, never of another: it is
                     // asked for again.
@@ -961,7 +962,7 @@ impl App {
                             self.child_file_allowed(&ty, file)?;
                         }
                         if w.placed().is_none() {
-                            self.still_listed(&a[..base])?;
+                            self.as_answered(w, file)?;
                         }
                         let path = self.child_place(&ty, file)?.0;
                         let file = model.rel_path(&path);
@@ -1440,10 +1441,11 @@ impl App {
                         }
                         // Next to the last child of this type when it is in the same file.
                         let (file, base) = child_file(a);
+                        let file = file.unwrap_or_default();
                         if w.placed().is_none() {
-                            self.still_listed(&a[..base])?;
+                            self.as_answered(w, file)?;
                         }
-                        match self.child_place(&args.item_type, file.unwrap_or_default())? {
+                        match self.child_place(&args.item_type, file)? {
                             (_, Some(i)) => args.after = Some(self.ws.item(i).id.clone()),
                             (path, None) => args.file = Some(path),
                         }

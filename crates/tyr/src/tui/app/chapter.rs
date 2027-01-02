@@ -173,7 +173,7 @@ impl App {
                 if rel != from.file {
                     tyr_core::api::moving::allowed_in(model, items, &path)?;
                 }
-                self.still_listed(&w.answers)?;
+                self.still_there(w, file)?;
                 if path.exists() {
                     return Ok(Some(Prompt::Pick(self.chapter_picker(&from, line, &rel)?)));
                 }
