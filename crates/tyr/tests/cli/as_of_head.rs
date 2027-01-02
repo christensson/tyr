@@ -23,12 +23,12 @@ const BASE: &str = concat!(
     "items:\n  - {name: prd, fields: [{name: key, type: string, unique: true}]}\n",
 );
 
-fn uuid(n: u32) -> String {
+pub(crate) fn uuid(n: u32) -> String {
     format!("{n:08x}-0000-4000-8000-000000000000")
 }
 
 /// Item `n`, whose key is `TYPE-n`, with `text` and its links (`verifies 11`).
-fn item(n: u32, ty: &str, text: &str, links: &[&str]) -> String {
+pub(crate) fn item(n: u32, ty: &str, text: &str, links: &[&str]) -> String {
     let links: String = (links.iter())
         .map(|l| {
             let (link, to) = l.split_once(' ').unwrap();
@@ -47,17 +47,17 @@ fn item(n: u32, ty: &str, text: &str, links: &[&str]) -> String {
     )
 }
 
-fn commit(dir: &Path, name: &str) {
+pub(crate) fn commit(dir: &Path, name: &str) {
     assert!(git(dir, &["add", "-A"]) && git(dir, &["commit", "-qm", name]));
     assert!(git(dir, &["tag", name]));
 }
 
-fn done(dir: &Path, args: &[&str]) {
+pub(crate) fn done(dir: &Path, args: &[&str]) {
     let r = tyr(dir, args);
     assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
 }
 
-fn swap(dir: &Path, file: &str, from: &str, to: &str) {
+pub(crate) fn swap(dir: &Path, file: &str, from: &str, to: &str) {
     let text = read(dir, file);
     assert!(text.contains(from), "{from} in {file}");
     write_file(dir, file, &text.replace(from, to));
@@ -140,7 +140,7 @@ const CALLS: [&str; 6] = [
 ];
 
 /// What tyr says between A and B.
-fn told(own: &Path) -> Vec<String> {
+pub(crate) fn told(own: &Path) -> Vec<String> {
     (CALLS.iter())
         .map(|call| {
             let r = tyr(own, &call.split(' ').collect::<Vec<_>>());
@@ -151,7 +151,7 @@ fn told(own: &Path) -> Vec<String> {
 }
 
 /// The same answer to each call, else the lines that differ.
-fn same(before: &[String], after: &[String], what: &str) {
+pub(crate) fn same(before: &[String], after: &[String], what: &str) {
     for (call, (a, b)) in CALLS.iter().zip(before.iter().zip(after)) {
         let only = |a: &str, b: &str| -> Vec<String> {
             let of_b: Vec<&str> = b.lines().collect();
@@ -168,7 +168,7 @@ fn same(before: &[String], after: &[String], what: &str) {
 }
 
 /// `KEY LINK VIA MARK` of each row of `list`.
-fn rows(list: &Value) -> Vec<String> {
+pub(crate) fn rows(list: &Value) -> Vec<String> {
     (list.as_array().unwrap().iter())
         .map(|a| {
             let project = a["item"]["project"].as_str();
@@ -187,13 +187,13 @@ fn rows(list: &Value) -> Vec<String> {
         .collect()
 }
 
-fn impact(own: &Path, more: &[&str]) -> Value {
+pub(crate) fn impact(own: &Path, more: &[&str]) -> Value {
     let r = tyr(own, &[&["--format", "json", "impact"], more].concat());
     assert_eq!(r.code, 0, "{}", r.stderr);
     serde_json::from_str(&r.stdout).unwrap()
 }
 
-const TO_B: [&str; 4] = ["--base", "A", "--head", "B"];
+pub(crate) const TO_B: [&str; 4] = ["--base", "A", "--head", "B"];
 
 /// What is affected between A and B of [`versions`].
 const AFFECTED: [&str; 7] = [

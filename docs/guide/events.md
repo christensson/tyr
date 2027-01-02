@@ -429,9 +429,10 @@ Where a source names no commit, or one this repository doesn't have, nothing is 
 same repository or of the submodule, or the [`version`](several-projects.md#which-version-of-it)
 your model named then. So each variant of a product is judged with the product at its own
 version, from one copy of the product, and the first line names it:
-`…; demo/lib at 0427f7fd3b1c (version v2.0)`. Where that version is not known, or this copy does
-not have it, the project is taken as it is now (or left out, if it is gone), and a warning (`external-version-unnamed`) says
-why. That warning comes only for a project the judgement rests on: never for one that only the
+`…; demo/lib at 0427f7fd3b1c (version v2.0)`. One in the same repository is read
+where your model placed it then, even if that folder is gone. Where the version is not known, or this copy does
+not have it, the project is taken as it is now, and left out if it is gone or the version judged did not have it; a warning
+(`external-version-unnamed`) says why. That warning comes only for a project the judgement rests on: never for one that only the
 product lists. A submodule recorded at another version than the one your model names is a warning
 too (`external-version-differs`). `--strict` then fails, since the same evidence could be judged
 otherwise tomorrow.

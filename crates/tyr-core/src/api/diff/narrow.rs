@@ -692,9 +692,11 @@ fn external(
         return Err("it is in no commit".into());
     };
     let (w, there) = (ws.snapshot().world(), snap.world());
-    // As it is loaded here, as `tyr diff` compares it.
-    let project = (w.index_of(pid).and_then(|k| w.member(k)))
-        .or_else(|| there.member(*k))
+    // As it is loaded here, as `tyr diff` compares it, unless it was read elsewhere.
+    let read = there.member(*k);
+    let project = (read.filter(|m| m.project.model.held_in.is_some()))
+        .or_else(|| w.index_of(pid).and_then(|k| w.member(k)))
+        .or(read)
         .ok_or("it is not available")?
         .project;
     let said = |e: crate::Error| e.message;

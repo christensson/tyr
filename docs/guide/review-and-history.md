@@ -335,9 +335,10 @@ show an item, are left out.
 With `--head REV` the links, the model and the marks are those of that version: the answer is the
 one that a clean checkout of REV gives, next month too. A review made after REV doesn't count. What of
 the change still waits today is what the same command without `--head` says, and
-`tyr review --list` lists every link that waits. Of another project whose version at REV is not
-known, a note says that it is taken as it is now, and of one that is no longer in the folder that the
-model names, that it is not available.
+`tyr review --list` lists every link that waits. Another project in the same repository is read
+from REV too, in the folder that the model there names, also when that was deleted or renamed since. Of
+one whose version at REV is not known, a note says that it is taken as it is now, and of one that REV
+itself has not in that folder, or that is outside the repository and gone, that it is not available.
 
 tyr runs the `git` program found
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
@@ -800,8 +801,9 @@ Where the links from tests are reviewed, the table of the items they verify says
 
 **`--head REV`** reports on a version of the project instead of the working tree: the report is,
 byte for byte, what `tyr report` gives in a clean checkout of REV. Another project is read at the
-version that stood for it then; where that is not known, the manifest and a note say that it is
-taken as it is now. Paths are of that version, and `--since` compares up to it:
+version that stood for it then, one in the same repository where the model of REV places it, even if
+that folder is gone; where the version is not known, the manifest and a note say that it is taken as it
+is now. Paths are of that version, and `--since` compares up to it:
 
 ```sh
 tyr report --head v0.9 --since v0.8 --events 'releases/v0.9/*' --out v0.9.md
@@ -881,7 +883,7 @@ named in a note:
   [version](several-projects.md#which-version-of-it) of it, or in none), the report
   says so (`not known: what changed in …`): it is taken as it is now at both versions, so a
   finding that a change there caused is not among those introduced. One that is not
-  available is named the same way: it was not compared.
+  available, at REV or at the head, is named the same way: it was not compared.
 
 A finding is the same at both versions when its code, item and message without places are,
 leaving out what a missing incoming link's message says of other projects. A note names each

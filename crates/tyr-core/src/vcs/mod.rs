@@ -552,6 +552,16 @@ pub trait Vcs {
     /// included (another worktree of the repository has its own); `None` when it cannot be
     /// told.
     fn repository(&self) -> Option<std::path::PathBuf>;
+    /// Where the folder `dir` is in this work tree, whether or not it is there now: the top, and
+    /// the path from there with `/`, no link below the top followed. `None` outside of it.
+    fn place(&self, _dir: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+        None
+    }
+    /// The top of the work tree, when this is the history of a folder that is not looked at
+    /// itself ([`crate::model::Model::held_in`]).
+    fn held_in(&self) -> Option<&std::path::Path> {
+        None
+    }
     /// Whether the history was cut off (a shallow clone), so that what it lacks proves
     /// nothing.
     fn cut_off(&self) -> Result<bool> {
@@ -780,12 +790,42 @@ pub enum Named {
 /// The VCS of the project of `model`, seen from a project that uses `own`: as
 /// [`open_external`].
 pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
+    if let Some(top) = &model.held_in {
+        // Never what stands at its place now, a repository of its own, say.
+        return match place_in(top, &model.root) {
+            Some(place) => open_held(top, &place),
+            None => Ok(None),
+        };
+    }
     match (model.vcs, own) {
         (None, Some(VcsKind::Git)) => {
             Ok(Git::find(&model.root)?.map(|g| Box::new(g) as Box<dyn Vcs>))
         }
         _ => open(model, &model.root).map(Some),
     }
+}
+
+/// [`Vcs::place`] of `dir`, where the top of the work tree is `top`.
+fn place_in(top: &Path, dir: &Path) -> Option<String> {
+    let top = crate::store::canonical(top).ok()?;
+    // The outermost: where a link further down leads to is not asked.
+    let at = (dir.ancestors())
+        .filter(|d| crate::store::canonical(d).is_ok_and(|d| d == top))
+        .last()?;
+    let names: Option<Vec<&str>> = (dir.strip_prefix(at).ok()?.components())
+        .map(|c| match c {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect();
+    // Git is asked line by line.
+    Some(names?.join("/")).filter(|p| !p.contains('\n'))
+}
+
+/// The history of the folder `place` ([`Vcs::place`]) of the work tree with the top `top`, also
+/// when the folder is not there, or another is.
+pub(crate) fn open_held(top: &Path, place: &str) -> Result<Option<Box<dyn Vcs>>> {
+    Ok(Git::held(top, place)?.map(|g| Box::new(g) as Box<dyn Vcs>))
 }
 
 /// As [`open_in`], `None` also where the model sets a version control whose repository the

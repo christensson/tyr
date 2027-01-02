@@ -60,7 +60,10 @@ not enough: its product has to be at the version it had then.
   is gone from the directory now is refused; a project in a directory of a submodule, without a
   `version`, is taken as it is now with the warning; and the section "Since" of a report is
   `tyr diff`'s, which looks for nested projects in the directory as it is now.
-- Where a project another one lists in turn is found is taken from that project's model as it is now.
+- Where a project another one lists in turn is found is taken from that project's model at the version, where
+  that is in this repository (2027-01), else from its model as it is now. One in this repository that the
+  version lists and does not hold, or could not read, is left out with the warning, as in a checkout of it; it was
+  judged as it is now.
 - A release made before its model named the `version` of a project in another repository
   keeps the warning: nothing can tell what it was judged with. The remedy is for the next release.
 - A shallow clone needs the release's commit (`git fetch --depth 1 origin tag v0.9`).

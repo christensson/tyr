@@ -61,7 +61,8 @@ change needs, common pitfalls.
   lists it (ADR 0063; `how_far/counted.rs` the rows of Results that a number of a run counts;
   `how_far/using.rs` a project in one row, for the page of one it uses; `model/done.rs` which values mean done and which fields count);
   `version.rs` a project at a revision (`version/whole.rs` one judged in place of the working
-  tree, `--head` of events and report, ADR 0059; `version/named.rs` the `version` a model names of
+  tree, `--head` of events and report, ADR 0059; `version/listed.rs` the
+  other projects a version lists, where its models place them, folder there or not; `version/named.rs` the `version` a model names of
   another project and what the copy is against it, ADR 0058);
   `review/card.rs` what Review shows beside its list, in which order, and its answers, for
   both UIs (`judged`: read at once with the hash that is marked, `ops/judged`), `review/shown.rs` the

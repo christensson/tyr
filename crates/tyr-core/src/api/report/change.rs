@@ -594,7 +594,7 @@ pub(super) fn change(
     // Inputs: the externals whose version moved.
     let inputs = inputs(&head_ws, base_ws.as_ref(), r, &needed, &made_suspect, size);
     let unknown =
-        (base_ws.as_ref()).map_or_else(Vec::new, |b| unknown_inputs(&head_ws, b, r, &inputs));
+        (base_ws.as_ref()).map_or_else(Vec::new, |b| unknown_inputs(&head_ws, b, r, &inputs, args));
 
     // Notes of `diff` and `impact` about externals the inputs compare themselves, or whose
     // own note says already that they are taken as they are now.
@@ -976,12 +976,15 @@ fn unknown_inputs(
     base: &Workspace,
     r: &ReportResult,
     inputs: &[Input],
+    args: &ReportArgs,
 ) -> Vec<(String, bool)> {
     let loaded =
         |w: &Workspace, id: &str| (w.snapshot().external(id)).is_some_and(|e| e.loaded().is_some());
     let lists = |w: &Workspace, id: &str| (w.project().model.externals.iter()).any(|x| x.id == id);
     (r.base.iter().flat_map(|b| &b.externals))
-        .filter(|e| e.commit.is_none() && head.snapshot().external(&e.id).is_some())
+        // Or a head version could not read it, though the base could.
+        .filter(|e| e.commit.is_none() || args.head.is_some() && !loaded(head, &e.id))
+        .filter(|e| head.snapshot().external(&e.id).is_some())
         .filter(|e| lists(base, &e.id) || !lists(head, &e.id))
         .filter(|e| inputs.iter().all(|i| i.id != e.id))
         .map(|e| (e.id.clone(), loaded(head, &e.id) && loaded(base, &e.id)))

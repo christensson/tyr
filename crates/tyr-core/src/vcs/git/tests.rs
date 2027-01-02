@@ -1097,3 +1097,60 @@ fn a_file_not_added_counts_when_the_project_reads_it() {
     }
     assert!(!dirty(&["a.md", "sub/x.md"]));
 }
+
+/// <tyr-item id="54d25a2c-a5da-48cb-99a5-3a0d536952af" type="unittest">
+/// The history of a folder that is gone, or another by now, is read by its place in the work tree: its
+/// files, what changed between two commits, its commits and a copy written out, each named from that
+/// folder, and nothing of what stands there now. A place is told without following a link below the
+/// top; outside of the work tree there is none.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_folder_that_is_gone_has_its_history() {
+    let Some((_d, p, model, g)) = project(&[("deep/a.md", "one\n")]) else {
+        return;
+    };
+    let top = p.parent().unwrap();
+    put(&p, "deep/a.md", "two\n");
+    git(&p, &["commit", "-qam", "two"]);
+    let (_, place) = g.place(&p.join("deep")).unwrap();
+    assert_eq!(place, "p/deep");
+    assert_eq!(g.place(top).unwrap().1, "");
+    assert_eq!(g.place(&p.join("never")).unwrap().1, "p/never");
+    assert_eq!(g.place(top.parent().unwrap()), None);
+    let (head, here) = (g.commit("HEAD").unwrap(), g.repository());
+
+    let read = |place: &str, file: &str| {
+        let held = Git::held(top, place).unwrap().unwrap();
+        assert_eq!(held.repository(), here);
+        assert_eq!(held.held_in(), Some(top));
+        assert_eq!(
+            held.read_at(Some("HEAD~1"), file).unwrap().unwrap(),
+            "one\n"
+        );
+        assert!(held.files_at(&head).unwrap().unwrap().contains(file));
+        let changes = (held.changed("HEAD~1", Some("HEAD"), &Reads::new(&model, &[]))).unwrap();
+        let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, [file]);
+        assert_eq!(held.show("HEAD").unwrap().files[0].path, file);
+        assert_eq!(held.history(&[file.to_string()]).unwrap().count(), 2);
+        let out = crate::store::Scratch::new("tyr-test").unwrap();
+        let root = held.export(&head, out.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), "two\n");
+    };
+    std::fs::remove_dir_all(&p).unwrap();
+    read("p", "deep/a.md");
+    read("p/deep", "a.md");
+    // Another repository there.
+    put(&p.join("deep"), "a.md", "other\n");
+    git(&p.join("deep"), &["init", "-q"]);
+    read("p/deep", "a.md");
+    #[cfg(unix)]
+    {
+        std::fs::remove_dir_all(&p).unwrap();
+        std::os::unix::fs::symlink("/", &p).unwrap();
+        let (_, place) = Git::open(top).unwrap().place(&p.join("deep")).unwrap();
+        assert_eq!(place, "p/deep");
+        read("p/deep", "a.md");
+    }
+}

@@ -43,6 +43,7 @@ mod not_kept;
 mod outdated;
 mod pins;
 mod project;
+mod projects_then;
 mod refs;
 mod report;
 mod report_out;

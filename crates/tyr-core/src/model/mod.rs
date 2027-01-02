@@ -1127,6 +1127,10 @@ pub struct Model {
     /// The gaps the project knows, from the file beside its model (ADR 0065); none for a
     /// model read from a text.
     pub known_gaps: crate::known_gaps::Shared,
+    /// Set for a project read from a version where its folder need not be there now, or may be
+    /// another project's: the top of the work tree whose history has it
+    /// ([`crate::vcs::open_in`]).
+    pub held_in: Option<PathBuf>,
 }
 
 /// The SHA-256 of `bytes` in lowercase hex.
@@ -1374,7 +1378,9 @@ impl Model {
         rev: &str,
     ) -> Result<Model> {
         let sources = shared::AtRevision::new(repositories, rev);
-        Model::from_str_with(text, root, model_path, &sources)
+        let mut model = Model::from_str_with(text, root, model_path, &sources)?;
+        model.held_in = repositories.vcs.held_in().map(Path::to_path_buf);
+        Ok(model)
     }
 
     pub fn load(model_path: &Path) -> Result<Model> {

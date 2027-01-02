@@ -7,6 +7,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use self::listed::{Found, Listed};
 use self::named::{Judged, NamedVersion};
 use super::stamp::ModelStamp;
 use super::{External, ExternalState, LoadTiming, Loaded, Snapshot, Workspace, load_externals};
@@ -17,6 +18,7 @@ use crate::scan::{Keep, Project};
 use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{FileChange, FileStatus, Mode, Reads, Vcs};
 
+mod listed;
 pub mod named;
 mod whole;
 
@@ -100,31 +102,22 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
     let mut commits = Vec::new();
     // By external project, in their order.
     let mut told: Vec<Vec<String>> = Vec::new();
-    // A project that this version's model lists and that is not loaded for the one here (no
-    // longer listed, listed with another place): its links may cover items at this version.
-    let loaded = |id: &str| (snap.externals.iter()).any(|e| e.id == id && e.loaded().is_some());
-    let more = match (project.model.externals.iter()).all(|x| loaded(&x.id)) {
-        true => Vec::new(),
-        false => {
-            let texts = Default::default();
-            load_externals(
-                &project.model,
-                ws.locations(),
-                &texts,
-                Keep::Nothing,
-                Default::default(),
-            )?
-        }
-    };
-    let more: Vec<&External> = more.iter().filter(|e| !loaded(&e.id)).collect();
-    let kept = (snap.externals.iter()).filter(|e| !more.iter().any(|m| m.id == e.id));
-    for e in kept.chain(more.iter().copied()) {
+    for e in match beside {
+        true => listed_now(ws, &project.model)?,
+        false => listed::listed(ws, vcs, (rev, &vcs.show(rev)?.commit.id), &project.model)?,
+    } {
         // The version this version's model names, not the one the model here does.
         let version = named::of(&project.model, &e.id);
         let mut judged = None;
         let mut notes = Vec::new();
-        let (state, commit) = match &e.state {
-            ExternalState::Loaded(l) => {
+        let (state, commit) = match e.found {
+            Found::There(w, at) => {
+                notes.extend((w.notes.iter()).map(|n| format!("project '{}': {n}", e.id)));
+                let loaded = w.loaded();
+                judged = version.map(|v| Judged::of(own, v, &loaded.project, Some(&at)));
+                (ExternalState::Loaded(loaded), Ok(at))
+            }
+            Found::Now(l) => {
                 let read = external_at(
                     ws,
                     &across,
@@ -144,15 +137,20 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
                         let project = Arc::new(project);
                         Loaded { project, graph }
                     }
-                    None => l.clone(),
+                    None => l,
                 };
                 let known = commit.as_ref().ok().map(String::as_str);
                 judged = version.map(|v| Judged::of(own, v, &loaded.project, known));
                 (ExternalState::Loaded(loaded), commit)
             }
-            ExternalState::Unavailable(why) => {
+            Found::Unheld(l, why) => {
+                notes.push(as_it_is_now(&e.id, &why, rev));
+                judged = version.map(|v| Judged::of(own, v, &l.project, None));
+                (ExternalState::Loaded(l), Err(why))
+            }
+            Found::Away(why) => {
                 let unknown = Err(format!("it is not available ({why})"));
-                (ExternalState::Unavailable(why.clone()), unknown)
+                (ExternalState::Unavailable(why), unknown)
             }
         };
         told.push(notes);
@@ -164,9 +162,9 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
             version: judged.as_ref().map(|j| j.named.clone()),
         });
         externals.push(External {
-            id: e.id.clone(),
+            id: e.id,
             direct: e.direct,
-            location: e.location.clone(),
+            location: e.location,
             state,
             version: judged,
         });
@@ -192,6 +190,33 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
         externals: commits,
         notes,
     })
+}
+
+/// The projects to compare with the working tree's at a version whose model is `model`: those
+/// loaded here, and what that model lists besides, each as it is now.
+fn listed_now(ws: &Workspace, model: &Model) -> Result<Vec<Listed>> {
+    let here = ws.snapshot();
+    // A project that this version's model lists and that is not loaded for the one here (no
+    // longer listed, listed with another place): its links may cover items at this version.
+    let loaded = |id: &str| (here.externals.iter()).any(|e| e.id == id && e.loaded().is_some());
+    let more = match (model.externals.iter()).all(|x| loaded(&x.id)) {
+        true => Vec::new(),
+        false => {
+            let texts = Default::default();
+            load_externals(
+                model,
+                ws.locations(),
+                &texts,
+                Keep::Nothing,
+                Default::default(),
+            )?
+        }
+    };
+    let more: Vec<&External> = more.iter().filter(|e| !loaded(&e.id)).collect();
+    let kept = (here.externals.iter()).filter(|e| !more.iter().any(|m| m.id == e.id));
+    Ok((kept.chain(more.iter().copied()))
+        .map(|e| Listed::now(e.again()))
+        .collect())
 }
 
 /// Whether `model` lists the project of `other` itself.
@@ -220,6 +245,11 @@ fn snapshot(project: Project, externals: Vec<External>) -> Snapshot {
     snap
 }
 
+/// The note on a project `id` whose version at `rev` is not known.
+fn as_it_is_now(id: &str, why: &str, rev: &str) -> String {
+    format!("project '{id}': {why}; it is taken as it is now at {rev}")
+}
+
 /// An external project as this project's version `rev` has it, with its commit there
 /// ([`Across::at`]): in this project's repository, at `rev`; in a repository of its own
 /// nested here (a git submodule), at the commit `rev` records for it; elsewhere, at `rev`
@@ -235,9 +265,7 @@ fn external_at(
 ) -> Result<(Option<Project>, std::result::Result<String, String>)> {
     let model = &project.model;
     let note = |why: &str, notes: &mut Vec<String>| {
-        notes.push(format!(
-            "project '{id}': {why}; it is taken as it is now at {rev}"
-        ));
+        notes.push(as_it_is_now(id, why, rev));
     };
     let as_now = |why: &str, notes: &mut Vec<String>| {
         note(why, notes);

@@ -17,7 +17,7 @@
         "col": 1,
         "file": "tyr-model.yaml",
         "line": 1,
-        "message": "project 'part' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+        "message": "project 'part' is not judged as it was at <base>: it is not available here (<base> has no part/tyr-model.yaml). Items of it, and what links to them, are left out",
         "severity": "warning"
       }
     ],
@@ -162,7 +162,7 @@
           "col": 1,
           "file": "tyr-model.yaml",
           "line": 1,
-          "message": "project 'part' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+          "message": "project 'part' is not judged as it was at <base>: it is not available here (<base> has no part/tyr-model.yaml). Items of it, and what links to them, are left out",
           "severity": "warning"
         }
       ],
@@ -316,15 +316,7 @@
         },
         {
           "id": "part",
-          "model": {
-            "file": "tyr-model.yaml",
-            "sha256": "3bb4c02b7900bdda4717d8e5807dbad94c8b77d8f185e3c233f96b41a5874efc"
-          },
-          "problem": "taken as it is now, its version at <base> is not known: its model does not load there: <base> has no tyr-model.yaml",
-          "vcs": {
-            "commit": "<head>",
-            "dirty": false
-          }
+          "problem": "<base> has no part/tyr-model.yaml"
         }
       ],
       "model": {
@@ -337,12 +329,19 @@
       }
     },
     "mode": "baseline",
-    "notes": [
-      "project 'part': its model does not load there: <base> has no tyr-model.yaml; it is taken as it is now at <base>"
-    ],
     "open": {
       "findings": {
-        "count": 0
+        "count": 1,
+        "rows": [
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'part' is not available (<base> has no part/tyr-model.yaml); 0 links into it were not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
       },
       "links": {
         "count": 0
@@ -357,9 +356,9 @@
     "verdict": {
       "check": {
         "errors": 0,
-        "ok": true,
+        "ok": false,
         "strict": true,
-        "warnings": 0
+        "warnings": 1
       },
       "coverage": {
         "gaps": 0,

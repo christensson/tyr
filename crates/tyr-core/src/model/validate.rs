@@ -1625,6 +1625,7 @@ impl Model {
             sha256: crate::model::sha256_hex(text.as_bytes()),
             read_at: None,
             known_gaps: Default::default(),
+            held_in: None,
             taken: took.taken,
             done_types,
             taken_notes: took.notes,

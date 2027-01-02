@@ -111,6 +111,14 @@ while a branch usually changes a few files.
   today leaves `--head` out. A head version whose model does not load is refused: with today's links
   the report would mix two versions. Rejected: to name today's state beside the version's, since a report
   that changes with every commit is no evidence.
+- **Another project where it was then** (2027-01). In the same repository it is looked for by the models
+  of the version told of (`api/version/listed.rs`), not in the folders of today, and read from that version's
+  tree. Before, one deleted or renamed later was left out of an old report, with a note. Its history is asked
+  from an empty stand-in of the work tree, since git names paths from a folder that has to be there. Only a
+  place given by `path:` counts: `tyr-projects.yml` and `--project-path` say where a copy is now. One that the
+  version itself does not hold is not available; taking the one of today would give it items it did not have.
+  The definitions a model takes from a project whose folder is gone are still looked for there (ADR 0048): the
+  version is then refused.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
 - **Not a view of the TUI or the web UI**, which show each part live (Check, Impact, Review,
   the diff); a report there would be a second, stale view. The web UI makes it as a file to hand on

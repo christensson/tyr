@@ -5960,7 +5960,7 @@ Fault: At the version judged, the model lists `lib`, whose need `N-1` the test v
 
 Near miss: `other` is not there either, and nothing is judged by it.
 
-Expected: One `external-version-unnamed` warning, for `lib`, with the reason; `N-1` passes and `events --strict` is not ok.
+Expected: One `external-version-unnamed` warning, for `lib`, with the reason; `N-1` is left out, as in a checkout of that version, and `events --strict` is not ok.
 
 Malfunction it reveals: A pass for a version, judged by another version of a project it depends on.
 

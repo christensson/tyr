@@ -800,7 +800,7 @@
     },
     {
       "case": "events-change-external-unnamed",
-      "hash": "aec2289a54b623ce",
+      "hash": "c3d27081a0ac1b23",
       "id": "59a00000-7c1e-4b52-9e0d-3f6a1b8c2e02",
       "title": "A project whose version then is not known",
       "verifies": [
@@ -4574,7 +4574,7 @@
         "events-change-external-unnamed",
         "events-change-unlisted"
       ],
-      "hash": "e1ad5da1c76e3e67",
+      "hash": "fecf52bfa0b2095f",
       "id": "ad2b3f7a-ad86-4006-8217-d183e52a3335",
       "key": "SW-EVT-19",
       "title": "A run judged at a version",
@@ -5559,7 +5559,7 @@
         "report-change-why",
         "run-time/report-change-later"
       ],
-      "hash": "4ced7a100a4cc003",
+      "hash": "af88f6bf7852059c",
       "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
       "key": "SW-REP-4",
       "title": "Change report",

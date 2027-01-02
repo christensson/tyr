@@ -17,7 +17,7 @@
         "col": 1,
         "file": "tyr-model.yaml",
         "line": 1,
-        "message": "project 'lib' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+        "message": "project 'lib' is not judged as it was at <base>: it is not available here (<base> has no lib/tyr-model.yaml). Items of it, and what links to them, are left out",
         "severity": "warning"
       }
     ],
@@ -46,9 +46,6 @@
       },
       "rev": "<base>"
     },
-    "notes": [
-      "whether an item changed since its result is not known for items of project lib: the run names a commit of another project"
-    ],
     "ok": false,
     "strict": true,
     "types": [
@@ -110,32 +107,8 @@
         ],
         "through": [
           {
-            "counts": {
-              "pass": 1
-            },
-            "items": [
-              {
-                "item": {
-                  "end_line": 3,
-                  "file": "n.md",
-                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
-                  "key": "N-1",
-                  "line": 1,
-                  "project": "lib",
-                  "short_id": "aaaaaaaa",
-                  "title": "Within 9 s.",
-                  "type": "need"
-                },
-                "status": "pass",
-                "targets": [
-                  {
-                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
-                    "name": "T-1",
-                    "outcome": "pass"
-                  }
-                ]
-              }
-            ],
+            "counts": {},
+            "items": [],
             "link": "verifies"
           }
         ],
@@ -153,7 +126,7 @@
           "col": 1,
           "file": "tyr-model.yaml",
           "line": 1,
-          "message": "project 'lib' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+          "message": "project 'lib' is not judged as it was at <base>: it is not available here (<base> has no lib/tyr-model.yaml). Items of it, and what links to them, are left out",
           "severity": "warning"
         }
       ],
@@ -165,9 +138,6 @@
           "sha256": "d1084a38e9a5f4cd6a2ac4e55878b7e9dc3fd59dcde2f91f3a9c70d943a70de0",
           "sources": 1
         }
-      ],
-      "notes": [
-        "whether an item changed since its result is not known for items of project lib: the run names a commit of another project"
       ],
       "ok": false,
       "strict": true,
@@ -230,32 +200,8 @@
           ],
           "through": [
             {
-              "counts": {
-                "pass": 1
-              },
-              "items": [
-                {
-                  "item": {
-                    "end_line": 3,
-                    "file": "n.md",
-                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
-                    "key": "N-1",
-                    "line": 1,
-                    "project": "lib",
-                    "short_id": "aaaaaaaa",
-                    "title": "Within 9 s.",
-                    "type": "need"
-                  },
-                  "status": "pass",
-                  "targets": [
-                    {
-                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
-                      "name": "T-1",
-                      "outcome": "pass"
-                    }
-                  ]
-                }
-              ],
+              "counts": {},
+              "items": [],
               "link": "verifies"
             }
           ],
@@ -288,27 +234,11 @@
       "externals": [
         {
           "id": "lib",
-          "model": {
-            "file": "tyr-model.yaml",
-            "sha256": "1c8c321df3ab1531019d364de80750e3021667f0fec6a6b7bc3f734beb4c7257"
-          },
-          "problem": "taken as it is now, its version at <base> is not known: its model does not load there: <base> has no tyr-model.yaml",
-          "vcs": {
-            "commit": "<head>",
-            "dirty": false
-          }
+          "problem": "<base> has no lib/tyr-model.yaml"
         },
         {
           "id": "other",
-          "model": {
-            "file": "tyr-model.yaml",
-            "sha256": "ee13d1230d13c999a3031060050fdac730c3eb0932e009a451f42adab9e63913"
-          },
-          "problem": "taken as it is now, its version at <base> is not known: its model does not load there: <base> has no tyr-model.yaml",
-          "vcs": {
-            "commit": "<head>",
-            "dirty": false
-          }
+          "problem": "<base> has no other/tyr-model.yaml"
         }
       ],
       "model": {
@@ -321,13 +251,27 @@
       }
     },
     "mode": "baseline",
-    "notes": [
-      "project 'lib': its model does not load there: <base> has no tyr-model.yaml; it is taken as it is now at <base>",
-      "project 'other': its model does not load there: <base> has no tyr-model.yaml; it is taken as it is now at <base>"
-    ],
     "open": {
       "findings": {
-        "count": 0
+        "count": 2,
+        "rows": [
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'lib' is not available (<base> has no lib/tyr-model.yaml); 1 link into it was not checked (see `tyr projects`)",
+            "severity": "warning"
+          },
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'other' is not available (<base> has no other/tyr-model.yaml); 0 links into it were not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
       },
       "links": {
         "count": 0
@@ -342,9 +286,9 @@
     "verdict": {
       "check": {
         "errors": 0,
-        "ok": true,
+        "ok": false,
         "strict": true,
-        "warnings": 0
+        "warnings": 2
       },
       "coverage": {
         "gaps": 0,
@@ -365,9 +309,7 @@
             },
             "targets": 1,
             "through": {
-              "verifies": {
-                "pass": 1
-              }
+              "verifies": {}
             },
             "type": "result"
           }

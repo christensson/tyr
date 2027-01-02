@@ -31,6 +31,19 @@ const PER_CALL: usize = 400;
 pub struct Git {
     root: PathBuf,
     cat: Cat,
+    /// Set for a folder of a repository that need not be there any more ([`Git::held`]).
+    /// Dropped after `cat`, which runs in its folder.
+    held: Option<HeldIn>,
+}
+
+/// What stands in for the work tree of a repository, whose folder a [`Git`] tells of may be
+/// gone, or another one by now: git names paths from the folder it runs in, so that an empty
+/// one is made for it at the same place of an empty work tree. Nothing of the real one is read.
+struct HeldIn {
+    /// The top of the real work tree.
+    top: PathBuf,
+    git_dir: PathBuf,
+    tree: crate::store::Scratch,
 }
 
 /// A `git cat-file --batch`, once it was needed.
@@ -254,6 +267,7 @@ pub(super) fn last_made_on(root: &Path) -> Option<(String, Vec<String>)> {
     let g = Git {
         root: root.to_path_buf(),
         cat: Cat::default(),
+        held: None,
     };
     g.made_on(g.head()).ok()
 }
@@ -419,6 +433,7 @@ impl Git {
         let g = Git {
             root: root.to_path_buf(),
             cat: once::cat(root),
+            held: None,
         };
         let out = g.run_raw(&["rev-parse", "--is-inside-work-tree"])?;
         if out.status.success() {
@@ -439,6 +454,30 @@ impl Git {
             );
         }
         Ok(None)
+    }
+
+    /// The history of the folder at `place` (with `/`, empty for the top) of the work tree whose
+    /// top is `top`, also when it is not there or something else is by now: only what commits
+    /// hold of it can be asked. `None` when `top` is in no work tree.
+    pub(super) fn held(top: &Path, place: &str) -> Result<Option<Git>> {
+        let Some(own) = Git::find(top)? else {
+            return Ok(None);
+        };
+        let git_dir = own.run(&["rev-parse", "--absolute-git-dir"])?;
+        let tree = crate::store::Scratch::new("tyr-place")?;
+        let root = (place.split('/')).fold(tree.path().to_path_buf(), |at, name| at.join(name));
+        crate::store::Scratch::dir(&root)
+            .map_err(|e| err!(Io, "cannot create {}: {e}", root.display()))?;
+        Ok(Some(Git {
+            root,
+            // Its own, not one kept for the next reader: the folder goes with this.
+            cat: Cat::default(),
+            held: Some(HeldIn {
+                top: top.to_path_buf(),
+                git_dir: PathBuf::from(git_dir.trim_end_matches(['\r', '\n'])),
+                tree,
+            }),
+        }))
     }
 
     /// Where a reading starts: the commit `from` started at, else the last commit's id
@@ -534,27 +573,30 @@ impl Git {
         #[cfg(test)]
         super::record(&self.root, args);
         let mut c = Command::new("git");
-        c.arg("-C")
-            .arg(&self.root)
-            .args([
-                "--no-pager",
-                "-c",
-                "core.quotepath=off",
-                "-c",
-                "color.ui=never",
-                "-c",
-                "log.showSignature=false",
-                "-c",
-                "log.follow=false",
-                "-c",
-                "log.diffMerges=separate",
-                "-c",
-                "safe.bareRepository=explicit",
-            ])
-            .args(LOOK_AT_ALL)
-            .args(args)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("LC_ALL", "C");
+        c.arg("-C").arg(&self.root);
+        if let Some(h) = &self.held {
+            c.arg("--git-dir").arg(&h.git_dir);
+            c.arg("--work-tree").arg(h.tree.path());
+        }
+        c.args([
+            "--no-pager",
+            "-c",
+            "core.quotepath=off",
+            "-c",
+            "color.ui=never",
+            "-c",
+            "log.showSignature=false",
+            "-c",
+            "log.follow=false",
+            "-c",
+            "log.diffMerges=separate",
+            "-c",
+            "safe.bareRepository=explicit",
+        ])
+        .args(LOOK_AT_ALL)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C");
         c
     }
 
@@ -576,6 +618,9 @@ impl Git {
 
     /// The top of the work tree.
     fn top(&self) -> Result<PathBuf> {
+        if let Some(h) = &self.held {
+            return Ok(h.top.clone());
+        }
         let top = self.run(&["rev-parse", "--show-toplevel"])?;
         Ok(PathBuf::from(top.trim_end_matches(['\r', '\n'])))
     }
@@ -1037,6 +1082,16 @@ impl Vcs for Git {
         // another for each further worktree, whose HEAD and branch are its own.
         let dir = self.run(&["rev-parse", "--absolute-git-dir"]).ok()?;
         crate::store::canonical(&PathBuf::from(dir.trim())).ok()
+    }
+
+    fn place(&self, dir: &Path) -> Option<(PathBuf, String)> {
+        let top = self.top().ok()?;
+        let place = super::place_in(&top, dir)?;
+        Some((top, place))
+    }
+
+    fn held_in(&self) -> Option<&Path> {
+        self.held.as_ref().map(|h| h.top.as_path())
     }
 
     fn cut_off(&self) -> Result<bool> {

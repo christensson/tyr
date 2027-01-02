@@ -350,6 +350,11 @@ pub fn model_at_with(dir: &Path, id: &str, texts: &Texts) -> std::result::Result
             _ => e.to_string(),
         }
     })?;
+    of_id(model, dir, id)
+}
+
+/// `model`, the one in `dir`, when it is that of the project `id`.
+pub(crate) fn of_id(model: Model, dir: &Path, id: &str) -> std::result::Result<Model, String> {
     match model.id.as_deref() {
         Some(found) if found == id => Ok(model),
         Some(found) => Err(format!(

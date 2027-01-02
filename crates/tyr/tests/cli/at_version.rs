@@ -759,8 +759,12 @@ fn the_projects_of_a_version_are_those_it_lists() {
     // Gone from here.
     std::fs::remove_dir_all(p.join("a")).unwrap();
     release(&p, "v3");
-    let r = judge();
+    assert_eq!(judge().stdout, want.stdout);
+    // One outside of the repository, and gone: no version of it is to be had.
+    write_file(&p, "tyr-model.yaml", &model(&lib_at("../lib")));
+    release(&p, "v4");
+    let r = tyr(&p, &["events", "run.log", "--strict", "--head", "v4"]);
     assert_eq!(r.code, 1, "{}", r.stdout);
-    let said = "warning[external-version-unnamed]: project 'x/lib' is not judged as it was at v1: it is not available here";
+    let said = "warning[external-version-unnamed]: project 'x/lib' is not judged as it was at v4: it is not available here";
     assert!(r.stdout.contains(said), "{}", r.stdout);
 }

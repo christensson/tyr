@@ -9,13 +9,14 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use super::listed::Found;
 use super::{Loaded, snapshot};
 use crate::api::report::{ExternalVersion, VersionInfo};
 use crate::api::stamp::{self, ModelStamp, Stamp};
-use crate::api::{External, ExternalState, Workspace, load_externals};
+use crate::api::{External, ExternalState, Workspace};
 use crate::graph::Graph;
 use crate::model::{ExternalDecl, Model};
-use crate::scan::{Keep, Project};
+use crate::scan::Project;
 use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{Revision, Vcs};
 use crate::{Result, bail};
@@ -50,12 +51,22 @@ struct Other {
 }
 
 /// A project read whole at a commit.
-struct Whole {
-    project: Project,
+pub(super) struct Whole {
+    pub project: Project,
     /// Its files, those of the submodules included.
     files: HashSet<String>,
     /// What it says of parts that are not here.
-    notes: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl Whole {
+    /// The project with its graph.
+    pub fn loaded(self) -> Loaded {
+        Loaded {
+            graph: Arc::new(Graph::new(&self.project)),
+            project: Arc::new(self.project),
+        }
+    }
 }
 
 /// What the note of a submodule that is not here says.
@@ -93,17 +104,29 @@ impl AtVersion {
         let across = Across::new(&*vcs, &now.model.root);
         let mut others = Vec::new();
         let mut externals = Vec::new();
-        for e in externals_of(ws, &project.model)? {
+        for e in super::listed::listed(ws, &*vcs, (rev, &commit), &project.model)? {
             let version = super::named::of(&project.model, &e.id);
             let mut other = Other {
                 id: e.id.clone(),
                 commit: None,
                 unknown: None,
-                now: e.loaded().map(|l| l.project.clone()),
+                now: None,
             };
             let mut judged = None;
-            let state = match e.state {
-                ExternalState::Loaded(now) => {
+            let own = |n: &String| (Some(e.id.clone()), format!("project '{}': {n}", e.id));
+            let state = match e.found {
+                Found::There(w, at) => {
+                    notes.extend(w.notes.iter().map(own));
+                    let loaded = w.loaded();
+                    other.now = Some(loaded.project.clone());
+                    judged = version.map(|v| {
+                        super::Judged::of(ws.project().model.vcs, v, &loaded.project, Some(&at))
+                    });
+                    other.commit = Some(at);
+                    ExternalState::Loaded(loaded)
+                }
+                Found::Now(now) | Found::Unheld(now, _) => {
+                    other.now = Some(now.project.clone());
                     let read = match external_at(ws, &across, &commit, version, &now.project) {
                         // Nothing here fails for a project that is no business of this one.
                         Err(e) if !super::lists(&project.model, &now.project.model) => {
@@ -114,14 +137,8 @@ impl AtVersion {
                     let loaded = match read {
                         Ok((w, at)) => {
                             other.commit = Some(at);
-                            let own = |n: &String| {
-                                (Some(e.id.clone()), format!("project '{}': {n}", e.id))
-                            };
                             notes.extend(w.notes.iter().map(own));
-                            Loaded {
-                                graph: Arc::new(Graph::new(&w.project)),
-                                project: Arc::new(w.project),
-                            }
+                            w.loaded()
                         }
                         Err(why) => {
                             let note = format!(
@@ -139,7 +156,7 @@ impl AtVersion {
                     });
                     ExternalState::Loaded(loaded)
                 }
-                ExternalState::Unavailable(why) => {
+                Found::Away(why) => {
                     other.unknown = Some(format!("it is not available here ({why})"));
                     ExternalState::Unavailable(why)
                 }
@@ -196,9 +213,7 @@ impl AtVersion {
         vcs: &dyn Vcs,
         commit: &str,
     ) -> Result<std::result::Result<Project, String>> {
-        Ok(read_whole(model, vcs, commit)?
-            .map(|w| w.project)
-            .map_err(NotWhole::words))
+        Ok(whole(model, vcs, commit)?.map(|w| w.project))
     }
 
     /// The commit judged.
@@ -330,6 +345,15 @@ impl NotWhole {
             NotWhole::Part(what) => format!("not all of it can be read there: {what}"),
         }
     }
+}
+
+/// [`read_whole`], why not in words.
+pub(super) fn whole(
+    model: &Model,
+    vcs: &dyn Vcs,
+    commit: &str,
+) -> Result<std::result::Result<Whole, String>> {
+    Ok(read_whole(model, vcs, commit)?.map_err(NotWhole::words))
 }
 
 /// The project of `model`, the one here now, as commit `commit` of `vcs` holds it: written out,
@@ -466,27 +490,6 @@ pub(crate) fn templates_since(
         .collect()
 }
 
-/// The external projects that `model`, the version's, lists, and theirs, as they are now where
-/// that model says they are: those loaded already, unless it lists others or other places.
-fn externals_of(ws: &Workspace, model: &Model) -> Result<Vec<External>> {
-    let here = &ws.snapshot().externals;
-    let mut same = here.iter().filter(|e| e.direct).count() == model.externals.len();
-    for x in &model.externals {
-        let at = crate::resolver::locate(&model.root, &model.root, x, ws.locations())?;
-        same &= (here.iter()).any(|e| e.direct && e.id == x.id && e.location == at);
-    }
-    match same {
-        true => Ok(here.iter().map(External::again).collect()),
-        false => load_externals(
-            model,
-            ws.locations(),
-            &Default::default(),
-            Keep::Nothing,
-            Default::default(),
-        ),
-    }
-}
-
 /// External project `project` at the version that stood for it at commit `commit` of this one
 /// ([`Across::at`]), whose model names `version` there, and its commit; or why that is not
 /// known.
@@ -519,8 +522,5 @@ fn external_at(
         return Ok(Err(format!("the copy here has no commit {short}")));
     };
     let at = at.commit.id;
-    Ok(match read_whole(model, &*vcs, &at)? {
-        Ok(w) => Ok((w, at)),
-        Err(why) => Err(why.words()),
-    })
+    Ok(whole(model, &*vcs, &at)?.map(|w| (w, at)))
 }

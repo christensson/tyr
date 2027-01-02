@@ -99,7 +99,8 @@ pub(in crate::api) struct Ends<'a> {
 }
 
 /// The history of the external project `k` of `there`, the project of `ws` at a version, or `ws`
-/// itself: where it is the models say as they are now, as for what was read of it.
+/// itself: where it is the models say as they are now, as for what was read of it, unless it was
+/// read where the version has it ([`crate::model::Model::held_in`]).
 pub(in crate::api) fn history_of(
     ws: &Workspace,
     there: &Workspace,
@@ -107,7 +108,9 @@ pub(in crate::api) fn history_of(
 ) -> Result<Option<Box<dyn Vcs>>> {
     let (w, here) = (there.snapshot().world(), ws.snapshot().world());
     let now = |pid| here.member(here.index_of(pid)?);
-    let Some(m) = w.ids[k].and_then(now).or_else(|| w.member(k)) else {
+    let read = w.member(k);
+    let held = read.filter(|m| m.project.model.held_in.is_some());
+    let Some(m) = held.or_else(|| w.ids[k].and_then(now)).or(read) else {
         return Ok(None);
     };
     vcs::open_external(&ws.project().model, &m.project.model)
