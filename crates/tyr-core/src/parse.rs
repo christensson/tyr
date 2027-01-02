@@ -529,8 +529,12 @@ pub fn attr_spans(scan: &str, open: Range<usize>) -> Option<(Vec<AttrSpan>, usiz
 /// none starts, `Some(None)` where it does not parse.
 pub(crate) fn known_tag_end(s: &str, at: usize) -> Option<Option<usize>> {
     let rest = s[at + 1..].strip_prefix("tyr-")?;
-    // A code span right behind the name ends it once it is masked.
-    let len = rest.find(|c| ends_name(c) || c == '`')?;
+    // A code span right behind the name ends it once it is masked. At a `<` it ends too, and
+    // is no tag's: the search does not read on past the next one.
+    let len = rest.find(|c| ends_name(c) || matches!(c, '`' | '<'));
+    #[cfg(test)]
+    crate::growth::step_by(len.unwrap_or(rest.len()));
+    let len = len.filter(|&n| !rest[n..].starts_with('<'))?;
     let after = at + 1 + "tyr-".len() + len;
     let name = &s[at + 1..after];
     TAGS.iter().find(|(n, t)| *n == name && t.is_some())?;
