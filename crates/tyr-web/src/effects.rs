@@ -10,6 +10,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
+#[cfg(test)]
+use serde_json::Value;
+use wasm_bindgen::JsCast;
+
+use crate::icons::{Icon, icon};
 use crate::prelude::*;
 
 /// `Effect::new(move |_| f())`: runs `f` now and again when what it read changes.
@@ -75,13 +80,6 @@ impl Drawn for String {
     }
 }
 
-/// As [`of_form`] says it.
-impl Drawn for tyr_core::shell::Word {
-    fn drawn(self) -> AnyView {
-        of_form(&self).into_any()
-    }
-}
-
 /// The command of a form, which writes the same: where there is none, why.
 pub fn of_form(command: &tyr_core::shell::Word) -> String {
     match command.text() {
@@ -91,6 +89,48 @@ pub fn of_form(command: &tyr_core::shell::Word) -> String {
             tyr_core::shell::WHY_NO_COMMAND
         ),
     }
+}
+
+/// The box with the command of a form: whole, with **Copy** where there is one and `copies`.
+/// Nothing where nothing is asked for yet. Drawn again in place, so that it stays scrolled.
+pub fn command_view(command: Option<tyr_core::shell::Word>, copies: bool) -> AnyView {
+    let hidden = command.is_none();
+    let command = command.unwrap_or_default();
+    let none = !copies || command.text().is_none();
+    view! {
+        <div class="command" hidden=hidden>
+            <pre class="cmd">{of_form(&command)}</pre>
+            <button type="button" class="sm" title="Copy the command" hidden=none
+                on:click=move |ev| copy_command(&ev)>{icon(Icon::Copy)}"Copy"</button>
+        </div>
+    }
+    .into_any()
+}
+
+/// Copies the command beside the button pressed.
+pub fn copy_command(ev: &web_sys::MouseEvent) {
+    let button = (ev.target()).and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+    let text = (button.and_then(|b| b.closest(".command").ok().flatten()))
+        .and_then(|b| b.query_selector("pre").ok().flatten())
+        .and_then(|p| p.text_content());
+    if let Some(text) = text {
+        crate::shell::copy(&text, "the command");
+    }
+}
+
+/// What the forms send (`args` of the operation `op`) beside the command they show for it, as
+/// `crates/tyr/tests/cli/shells.rs` runs it, and how they name an item.
+#[cfg(test)]
+pub fn form_commands(op: &str) -> (Vec<(Value, String)>, impl Fn(&str) -> String) {
+    let all = include_str!("../../tyr/tests/cli/form_commands.json");
+    let mut all: Value = serde_json::from_str(all).unwrap();
+    let names = all["names"].take();
+    let forms: Vec<_> = (all["forms"].as_array().unwrap().iter())
+        .filter(|f| f["op"] == op)
+        .map(|f| (f["args"].clone(), f["command"].as_str().unwrap().into()))
+        .collect();
+    assert!(!forms.is_empty(), "{op}");
+    (forms, move |id: &str| names[id].as_str().unwrap().into())
 }
 
 impl Drawn for &'static str {

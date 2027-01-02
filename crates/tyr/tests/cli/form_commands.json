@@ -1,0 +1,113 @@
+{
+  "about": "The commands that the forms of the web UI show for what they send (`args` of `op`), on Linux and macOS. The browser app's tests hold `command` to what it shows, `shells.rs` runs it through sh and compares it with the operation.",
+  "names": {
+    "10000000-0000-4000-8000-000000000000": "R-1",
+    "20000000-0000-4000-8000-000000000000": "R-2",
+    "30000000-0000-4000-8000-000000000000": "R-3"
+  },
+  "obsolete": [
+    "30000000-0000-4000-8000-000000000000"
+  ],
+  "forms": [
+    {
+      "op": "create",
+      "args": {
+        "file": "reqs.md",
+        "type": "req",
+        "title": "#1 isn't -- \"it\"",
+        "text": "- It's \"on\"; costs $5 `x` \\\n\n  'two'  spaces\\\\\n\n\nEnd $(echo x> stray.txt) & more !! é\nEOF",
+        "fields": [
+          "key=N-1",
+          "why=@one\n\n'two' \\n \"q\"\n",
+          "status=@done"
+        ],
+        "link": [
+          "refines=10000000-0000-4000-8000-000000000000"
+        ],
+        "unreviewed": false
+      },
+      "command": "tyr create req reqs.md --title '#1 isn'\\''t -- \"it\"' --text='- It'\\''s \"on\"; costs $5 `x` \\\n\n  '\\''two'\\''  spaces\\\\\n\n\nEnd $(echo x> stray.txt) & more !! é\nEOF' -f key=N-1 -f 'why=@@one\n\n'\\''two'\\'' \\n \"q\"\n' -f status=@done -l refines=R-1"
+    },
+    {
+      "op": "create",
+      "args": {
+        "after": "10000000-0000-4000-8000-000000000000",
+        "type": "req",
+        "title": "-x y",
+        "text": "-",
+        "fields": [],
+        "link": [],
+        "unreviewed": false
+      },
+      "command": "tyr create req --after R-1 --title='-x y' --text='-\n'"
+    },
+    {
+      "op": "create",
+      "args": {
+        "file": "reqs.md",
+        "type": "req",
+        "items": [
+          {
+            "fields": [
+              "key=N-2"
+            ],
+            "link": [
+              "refines=10000000-0000-4000-8000-000000000000"
+            ],
+            "unreviewed": true,
+            "prose": "It's `one` $HOME \\\nEOF\n\"two\"",
+            "line": 5
+          },
+          {
+            "fields": [
+              "key=N-3"
+            ],
+            "link": [],
+            "unreviewed": true,
+            "prose": "- a\n- b",
+            "line": 9
+          }
+        ]
+      },
+      "command": "tyr create req reqs.md --from - <<'EOF'\n[{\"fields\":[\"key=N-2\"],\"line\":5,\"link\":[\"refines=10000000-0000-4000-8000-000000000000\"],\"prose\":\"It's `one` $HOME \\\\\\nEOF\\n\\\"two\\\"\",\"unreviewed\":true},\n{\"fields\":[\"key=N-3\"],\"line\":9,\"link\":[],\"prose\":\"- a\\n- b\",\"unreviewed\":true}]\nEOF"
+    },
+    {
+      "op": "edit_doc",
+      "args": {
+        "file": "reqs.md",
+        "add": "- It's\n\n  \"two\" \\\n- $b\n",
+        "under": "# Needs"
+      },
+      "command": "tyr doc reqs.md --add='- It'\\''s\n\n  \"two\" \\\n- $b\n' --under '# Needs'"
+    },
+    {
+      "op": "set",
+      "args": {
+        "items": [
+          "10000000-0000-4000-8000-000000000000",
+          "20000000-0000-4000-8000-000000000000",
+          "30000000-0000-4000-8000-000000000000"
+        ],
+        "fields": [
+          "status=it's \"so\""
+        ]
+      },
+      "command": "tyr set R-1 R-2 R-3 'status=it'\\''s \"so\"'"
+    },
+    {
+      "op": "link",
+      "args": {
+        "from": [
+          "20000000-0000-4000-8000-000000000000",
+          "30000000-0000-4000-8000-000000000000"
+        ],
+        "link_type": "refines",
+        "to": [
+          "10000000-0000-4000-8000-000000000000"
+        ],
+        "unreviewed": true
+      },
+      "command": "tyr link -q 'key in [\"R-2\", \"R-3\"] && (obsolete || !obsolete)' refines R-1"
+    }
+  ]
+}

@@ -184,3 +184,80 @@ fn shells_hand_over_the_words_shown() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
+
+/// <tyr-item id="1f58c8b0-4ff7-47aa-b171-a4f51da81f41" type="integrationtest" runs_on="linux, macos">
+/// A command as a form of the web UI shows it, run by `sh`, leaves the same files as the operation
+/// with what the form sends: a title, a text and a field with quotes, a `\`, a `$`, an empty line, a
+/// line break at the end, and a first `-`, `#` or `@`; a text that is only `-`; several items of
+/// chosen texts; a text written in a document; a field of several items, and a link of several with
+/// an obsolete one among them. Nothing else is run.
+/// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn form_commands_do_what_the_forms_do() {
+    let all: serde_json::Value = serde_json::from_str(include_str!("form_commands.json")).unwrap();
+    let project = || {
+        let d = tempfile::tempdir().unwrap();
+        write_file(
+            d.path(),
+            "tyr-model.yaml",
+            "items:\n  - name: req\n    files: [markdown]\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: why, type: markdown}\n      - {name: status, type: string}\nlinks:\n  - {name: refines, from: req, to: req, review: true}\n",
+        );
+        let mut text =
+            String::from("# Needs\n\nBefore.\n\nIt's `one` $HOME \\\nEOF\n\"two\"\n\n- a\n- b\n");
+        for (id, name) in all["names"].as_object().unwrap() {
+            let gone = all["obsolete"]
+                .as_array()
+                .unwrap()
+                .contains(&id.as_str().into());
+            let gone = if gone { " obsolete=\"true\"" } else { "" };
+            text += &format!(
+                "\n```xml tyr\n<tyr-item id=\"{id}\" type=\"req\"{gone}>\n```\n\n## {}\n\nText.\n\n```xml tyr\n<tyr-field name=\"key\">{}</tyr-field>\n</tyr-item>\n```\n",
+                name.as_str().unwrap(),
+                name.as_str().unwrap()
+            );
+        }
+        write_file(d.path(), "reqs.md", &text);
+        d
+    };
+    // The ids of new items are new in each project.
+    let read = |d: &std::path::Path| {
+        let text = std::fs::read_to_string(d.join("reqs.md")).unwrap();
+        let known = |l: &str| (all["names"].as_object().unwrap().keys()).any(|id| l.contains(id));
+        let line = |l: &str| match l.split_once("<tyr-item id=\"") {
+            Some((before, rest)) if !known(l) => format!("{before}<tyr-item id=\"{}", &rest[36..]),
+            _ => l.to_string(),
+        };
+        text.split_inclusive('\n').map(line).collect::<String>()
+    };
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_tyr"));
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = [bin.parent().unwrap().to_path_buf()];
+    let path = std::env::join_paths(dirs.into_iter().chain(std::env::split_paths(&old))).unwrap();
+    for form in all["forms"].as_array().unwrap() {
+        let (asked, shown) = (project(), project());
+        let before = read(asked.path());
+        let command = form["command"].as_str().unwrap();
+        let op = tyr_core::api::ops::find(form["op"].as_str().unwrap()).unwrap();
+        let done = op.run_in(
+            asked.path(),
+            tyr_core::api::Access::ReadWrite,
+            Default::default(),
+            form["args"].clone(),
+        );
+        done.unwrap_or_else(|e| panic!("{command}: {e}"));
+        let out = run("sh", command, shown.path())
+            .current_dir(shown.path())
+            .env("PATH", &path)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{command}: {said}");
+        let (want, got) = (read(asked.path()), read(shown.path()));
+        assert_ne!(want, before, "{command}");
+        assert!(got == want, "{command}:\n{got}\nis not\n{want}");
+        assert!(!shown.path().join("stray.txt").exists(), "{command}");
+    }
+}

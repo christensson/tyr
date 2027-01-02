@@ -38,15 +38,19 @@ and tyr can't know in which. The two share little:
   So the type of a word (`shell::Word`) can't be written by `format!`, only by `words!` and `hint!`,
   which know of a word that is none: a hint can't forget the case. A name given to them as plain text
   they can't tell from a word.
-- **No command on Windows holds a shortened text.** The web UI's forms show a text of several lines in
-  their command by its first one and `…`, and three of many items; on Windows there is none then, and
-  every item is named. On Linux and macOS they still do:
-  the command can be selected and run, and saves the shortened text.
+- **No command holds a shortened text, on any system.** The web UI's forms once showed a text of several
+  lines by its first one and `…`, and three of many items: such a command can be selected and run, and
+  saves the shortened text. On Linux and macOS the whole text now stands in single quotes with its line
+  breaks, every item is named, and the command can be copied; a long one scrolls in its box. On Windows
+  there is none for a text of several lines. Items made of several chosen texts are given on Linux and
+  macOS as JSON on standard input (`--from - <<'EOF'`); on Windows their command only names a file, and
+  there is nothing to copy.
 - **The computer with the project decides.** The server says in its greeting whether it runs on
   Windows; the browser app doesn't ask its own system.
 - **One function in the core** (`tyr_core::shell`). Linux and macOS keep the quotes each place had. A
   name or path that a hint once wrote as it is (`name_word`) still is where the shell takes it so, and
-  has quotes where it doesn't, such as for a space or a `&`.
+  has quotes where it doesn't, such as for a space or a `&`. A value that begins with `-` is joined to its
+  flag there (`--text='- One'`), which would else be read as another flag.
 
 ## Alternatives turned down
 
@@ -67,6 +71,8 @@ and tyr can't know in which. The two share little:
 - A title or text with a double quote has no command on Windows, nor has one with a backtick, such as
   the name of a command in Markdown. It is mostly the forms of the web UI that hold such a text; they
   write it all the same.
+- Linux hands a program no word over 128 kB: a command with a longer text is refused by the shell
+  ("Argument list too long") and saves nothing. The form writes it.
 - It is not for Git Bash on Windows, which reads `$"5"` otherwise.
 - Not covered: `!NAME!` in a `cmd.exe` started with `/v:on`.
 - The validation cases hold commands as Linux writes them; on Windows `tyr self-test` compares them as

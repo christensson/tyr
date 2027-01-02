@@ -1244,6 +1244,26 @@ mod tests {
                 .unwrap_err()
                 .contains("take the items below it")
         );
+        // The command holds the text, not a word in its place.
+        m.text = "- It's\n\n  two\n".into();
+        let now = shown(&m, &[], false, m.args(&may).as_ref(), None, "", 7);
+        let part = |name: &str| {
+            now.parts
+                .iter()
+                .find(|(n, ..)| *n == name)
+                .unwrap()
+                .2
+                .clone()
+        };
+        assert_eq!(
+            part("cmd"),
+            escape("tyr doc a.md --add='- It'\\''s\n\n  two\n' --after id-K-1")
+        );
+        assert!(part("to-copy").contains("data-copy"));
+        let (forms, _) = crate::effects::form_commands("edit_doc");
+        for (a, shown) in &forms {
+            assert_eq!(command(a), *shown);
+        }
         m.text = "Words.".into();
         assert_eq!(
             command(&m.args(&may).unwrap()),

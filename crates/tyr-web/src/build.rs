@@ -663,7 +663,10 @@ fn refer_form_built(
                     <p class="muted small written-when">{part(move || written_when_saved(kind.get(), &f))}</p>
                 }.into_any()
             } else {
-                view! { <p class="cmd small"><code>{part(move || match args.get() { Ok(a) => crate::effects::of_form(&ref_command(&a)), Err(e) => e.to_string() })}</code></p> }.into_any()
+                part(move || match args.get() {
+                    Ok(a) => crate::effects::command_view(Some(ref_command(&a)), true),
+                    Err(e) => view! { <p class="cmd small"><code>{e}</code></p> }.into_any(),
+                })
             }}
             <div class="form-actions">
                 <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title=format!("{action} it (Ctrl+Enter)")

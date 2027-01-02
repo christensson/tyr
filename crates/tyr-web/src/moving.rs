@@ -6,7 +6,6 @@
 use crate::prelude::*;
 use serde_json::{Value, json};
 use tyr_core::shell::Word;
-use tyr_core::words;
 use wasm_bindgen::JsCast;
 
 use crate::itemize::{Places, Spot, new_item, option, shell_word};
@@ -235,8 +234,8 @@ impl Moving {
 
 /// The command that does what `a`, the arguments of `move`, asks for, items named by `name`.
 fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
-    let mut cmd = Word::from("tyr move");
-    let mut add = |w: Word| cmd = words!("{} {}", cmd, w);
+    let mut cmd = vec![Word::from("tyr move")];
+    let mut add = |w: Word| cmd.push(w);
     for i in a["items"].as_array().into_iter().flatten() {
         add(shell_word(&name(i.as_str().unwrap_or_default())));
     }
@@ -257,7 +256,7 @@ fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
     if let Some(l) = a["line"].as_u64() {
         add(option("--line", &l.to_string()));
     }
-    cmd
+    Word::all(&cmd)
 }
 
 thread_local! {
@@ -890,10 +889,11 @@ pub fn form(name: Signal<String>) -> AnyView {
             }))}
             <div class="asked" inner_html=chapter_row></div>
             <div class="asked" inner_html=place_row></div>
-            <pre class="cmd" hidden=move || stands.get() || args().is_none()>{part(move || {
+            {part(move || {
                 let key = |i: &str| s.index.with_untracked(|x| x.find(i).map(|r| r.name())).unwrap_or_else(|| i.to_string());
-                args().map(|a| command(&a, &key))
-            })}</pre>
+                let a = args().filter(|_| !stands.get());
+                crate::effects::command_view(a.map(|a| command(&a, &key)), true)
+            })}
             {part(move || Some(said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions">
                 <button type="button" class="primary" aria-keyshortcuts="Control+Enter" title="Move it (Ctrl+Enter)"

@@ -623,14 +623,34 @@ pub(crate) fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<
     new.get(nth).filter(|_| new.len() == old.len()).cloned()
 }
 
-/// The command `create`'s arguments `a` for one item stand for, a long text shortened to its
-/// first line ([`text_option`]); `name` gives an item's name for its id.
-pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
+/// The command that makes `items` of texts of `file`: their list as JSON on its standard input,
+/// where no line can end it early. Windows' shells share no form for that: a file is named there.
+pub(super) fn items_command(ty: &str, file: &str, items: &[Value]) -> Word {
+    let file = tyr_core::api::name_word(file);
+    if tyr_core::shell::on_windows() {
+        let n = items.len();
+        return words!("tyr create {ty} {} --from items.json   ({n} items)", file);
+    }
+    let list: Vec<String> = items.iter().map(Value::to_string).collect();
+    let list = list.join(",\n");
+    words!("tyr create {ty} {} --from - <<'EOF'\n[{list}]\nEOF", file)
+}
+
+/// The command `create`'s arguments `a` for one item stand for; `name` gives an item's name for
+/// its id, `long` says whether a field takes a text of several lines.
+pub(super) fn command(
+    a: &Value,
+    name: &dyn Fn(&str) -> String,
+    long: &dyn Fn(&str) -> bool,
+) -> Word {
     let s = |k: &str| a[k].as_str().map(str::to_string);
     let like = s("like").map(|id| option("--like", &name(&id)));
     let of_type = s("type").map(|t| words!("{t}"));
-    let mut cmd = words!("tyr create {}", of_type.or(like).unwrap_or_default());
-    let mut add = |w: Word| cmd = words!("{} {}", cmd, w);
+    let mut cmd = vec![
+        Word::from("tyr create"),
+        of_type.or(like).unwrap_or_default(),
+    ];
+    let mut add = |w: Word| cmd.push(w);
     if let Some(f) = s("file") {
         add(shell_word(&f));
     }
@@ -666,13 +686,18 @@ pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> Word {
             .collect()
     };
     for x in list("fields") {
-        add(text_option("-f", &x));
+        // `@` would name a file to read the text from.
+        let x = match x.split_once('=') {
+            Some((n, v)) if v.starts_with('@') && long(n) => format!("{n}=@{v}"),
+            _ => x,
+        };
+        add(option("-f", &x));
     }
     for x in list("link") {
         let named = x.split_once('=').map(|(l, id)| format!("{l}={}", name(id)));
         add(option("-l", &named.unwrap_or(x)));
     }
-    cmd
+    Word::all(&cmd)
 }
 
 /// The one heading chosen, when `blocks` of a part are nothing else: its line in the file.

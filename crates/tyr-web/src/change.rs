@@ -540,33 +540,34 @@ fn links_asked(ids: Vec<String>, links: Links, old: &str, to: &str) -> Option<Li
 }
 
 /// The command that points the links of the items `l` at `to`, or removes them.
-fn point_command(names: &[String], l: &Linked, to: Option<&str>) -> Word {
+fn point_command(names: &[String], obsolete: bool, l: &Linked, to: Option<&str>) -> Word {
     let old = l.to.full_name();
     match to {
         Some(to) => {
-            let cmd = link_command("link", names, &l.link_type, to);
+            let cmd = link_command("link", names, obsolete, &l.link_type, to);
             words!("{} {}", cmd, option("--instead-of", &old))
         }
-        None => link_command("unlink", names, &l.link_type, &old),
+        None => link_command("unlink", names, obsolete, &l.link_type, &old),
     }
 }
 
-/// `tyr link` or `unlink` of several items: named by a query, since it takes one source.
-fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> Word {
+/// `tyr link` or `unlink` of several items: named by a query, since it takes one source. One that
+/// doesn't speak of `obsolete` leaves those items out: said where there are some.
+fn link_command(verb: &str, names: &[String], obsolete: bool, link: &str, to: &str) -> Word {
     let rest = words!("{} {}", shell_word(link), shell_word(to));
     if let [one] = names {
         return words!("tyr {verb} {} {}", shell_word(one), rest);
     }
-    let cut = named(names);
-    let some: Vec<String> = names[..cut].iter().map(|n| format!("\"{n}\"")).collect();
-    let more = match cut < names.len() {
-        true => format!(", … ({} items)", names.len()),
-        false => String::new(),
+    // In the quotes of JSON, which a query reads alike.
+    let all: Vec<String> = names.iter().map(|n| json!(n).to_string()).collect();
+    let too = match obsolete {
+        true => " && (obsolete || !obsolete)",
+        false => "",
     };
-    let q = format!("key in [{}{more}]", some.join(", "));
+    let q = format!("key in [{}]{too}", all.join(", "));
     words!(
-        "tyr {verb} -q {} {}",
-        shell_word(&tyr_core::shell::query(&q)),
+        "tyr {verb} {} {}",
+        option("-q", &tyr_core::shell::query(&q)),
         rest
     )
 }
@@ -580,26 +581,13 @@ fn some_names<S: AsRef<str>>(names: &[S], total: usize, n: usize) -> String {
     }
 }
 
-/// How many of `names` a command names: three of many, but on Windows no command leaves one out
-/// (ADR 0075).
-fn named(names: &[String]) -> usize {
-    match names.len() > 6 && !tyr_core::shell::on_windows() {
-        true => 3,
-        false => names.len(),
-    }
-}
-
-/// The command that does what the form does, the items cut short when they are many.
+/// The command that does what the form does, each of the items named.
 fn command(verb: &str, names: &[String], rest: &Word) -> Word {
-    let mut cmd = words!("tyr {verb}");
-    let cut = named(names);
-    for n in &names[..cut] {
-        cmd = words!("{} {}", cmd, shell_word(n));
-    }
-    if cut < names.len() {
-        cmd = words!("{} … ({} items)", cmd, names.len());
-    }
-    words!("{} {}", cmd, rest)
+    let names = names.iter().map(|n| shell_word(n));
+    let cmd: Vec<Word> = (std::iter::once(words!("tyr {verb}")).chain(names))
+        .chain([rest.clone()])
+        .collect();
+    Word::all(&cmd)
 }
 
 /// `set`'s answer about one item in the shape of the one about several.
@@ -781,6 +769,12 @@ fn form() -> AnyView {
     let names = crate::effects::memo(move || {
         rows.with(|r| r.iter().map(|r| r.1.clone()).collect::<Vec<_>>())
     });
+    let obsolete = move || {
+        rows.with(|r| {
+            s.index
+                .with_untracked(|i| (r.iter().filter_map(|r| i.find(&r.0))).any(|r| r.obsolete))
+        })
+    };
     // The types, each with its items' names.
     let types = crate::effects::memo(move || {
         let mut t: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -1132,22 +1126,20 @@ fn form() -> AnyView {
                 })}
             </div>
             {part(move || (c.mode.get() == Mode::Set).then(|| lacking_lines(&common.get(), types, leave_out)))}
-            {part(move || writes.get().map(|_| view! {
-                <pre class="cmd">{names.with(|n| crate::effects::of_form(&match asked.get() {
+            {part(move || writes.get().map(|_| names.with(|n| crate::effects::command_view(Some(match asked.get() {
                     Some(a) => command("set", n, &shell_word(&a.arg)),
                     None => match old.get().filter(|_| !adds()) {
                         Some(l) => {
                             let to = (c.links.get() == Links::Point).then(to_name);
-                            point_command(n, &l, to.as_deref())
+                            point_command(n, obsolete(), &l, to.as_deref())
                         }
                         None => {
-                            let cmd = link_command("link", n, &c.link.get(), &to_name());
+                            let cmd = link_command("link", n, obsolete(), &c.link.get(), &to_name());
                             // Of several, `tyr link` records none by itself.
                             if n.len() == 1 { words!("{} --unreviewed", cmd) } else { cmd }
                         }
                     },
-                }))}</pre>
-            }))}
+                }), true))))}
             // Move has buttons of its own.
             <div class="form-actions" hidden=move || c.mode.get() == Mode::Move && crate::moving::many_open()>
                 <button type="button" class="primary" hidden=move || c.mode.get() == Mode::Move aria-keyshortcuts="Control+Enter" title="Write it (Ctrl+Enter)"
@@ -1594,7 +1586,7 @@ mod tests {
     /// <tyr-item id="2e7b4c90-1d5a-4a86-8c3f-90b6d1e7a245" type="unittest">
     /// What is asked of `set` replaces, adds, takes away or removes, and nothing while no
     /// value is given; the preview and the write send the same items with the hashes shown;
-    /// the command names a few of many items and says how many.
+    /// the command names every one of many items.
     /// <tyr-link type="verifies" target="12954266-19b4-4c7a-9fa6-4eebe2567ff7"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1620,23 +1612,51 @@ mod tests {
         let names: Vec<String> = (1..=32).map(|n| format!("SYS-{n}")).collect();
         assert_eq!(
             command("set", &names, &"status=done".into()),
-            "tyr set SYS-1 SYS-2 SYS-3 … (32 items) status=done"
+            format!("tyr set {} status=done", names.join(" "))
         );
-        let all = tyr_core::shell::as_on_windows(|| {
-            let set = command("set", &names, &"status=done".into());
-            [set, link_command("link", &names, "refines", "S-1")]
-        });
-        for (cmd, last) in all
-            .iter()
-            .zip(["SYS-32 status=done", "'SYS-32']\" refines S-1"])
-        {
-            let cmd = cmd.text().unwrap();
-            assert!(cmd.ends_with(last) && !cmd.contains('…'), "{cmd}");
-        }
+        let link = || link_command("link", &names, false, "refines", "S-1");
+        let quoted = |q: char| names.iter().map(move |n| format!("{q}{n}{q}"));
+        let listed = |q: char| quoted(q).collect::<Vec<_>>().join(", ");
+        assert_eq!(
+            link(),
+            format!("tyr link -q 'key in [{}]' refines S-1", listed('"'))
+        );
+        assert_eq!(
+            tyr_core::shell::as_on_windows(link),
+            format!("tyr link -q \"key in [{}]\" refines S-1", listed('\''))
+        );
         assert_eq!(
             command("set", &names[..2], &"a=b".into()),
             "tyr set SYS-1 SYS-2 a=b"
         );
+    }
+
+    /// <tyr-item id="fd83fd70-9fef-490b-bdfa-024c9d0c7672" type="unittest">
+    /// Change N items… shows the commands that `form_commands_do_what_the_forms_do` runs: a
+    /// value with quotes, and a query that finds an obsolete item among those to link.
+    /// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_command_changes_the_same_items() {
+        let (forms, name) = crate::effects::form_commands("set");
+        let named = |ids: &Value| -> Vec<String> {
+            let ids = ids.as_array().unwrap().iter();
+            ids.map(|id| name(id.as_str().unwrap())).collect()
+        };
+        for (a, shown) in &forms {
+            let arg = a["fields"][0].as_str().unwrap();
+            assert_eq!(
+                command("set", &named(&a["items"]), &shell_word(arg)),
+                *shown
+            );
+        }
+        for (a, shown) in &crate::effects::form_commands("link").0 {
+            let (link, to) = (a["link_type"].as_str().unwrap(), named(&a["to"]));
+            assert_eq!(
+                link_command("link", &named(&a["from"]), true, link, &to[0]),
+                *shown
+            );
+        }
     }
 
     /// <tyr-item id="3fa06d1b-72c4-4e59-a1d8-4b8c5e20f967" type="unittest">
@@ -1745,11 +1765,11 @@ mod tests {
         assert!(h.contains("Nothing was linked") && h.contains("1 has it already."));
         let names = types(&["B-1", "B-2"]);
         assert_eq!(
-            link_command("link", &names, "refines", "S-1"),
+            link_command("link", &names, false, "refines", "S-1"),
             "tyr link -q 'key in [\"B-1\", \"B-2\"]' refines S-1"
         );
         assert_eq!(
-            link_command("link", &names[..1], "refines", "S-1"),
+            link_command("link", &names[..1], false, "refines", "S-1"),
             "tyr link B-1 refines S-1"
         );
         let v = json!({"moved": [{"file": "a.md", "place": {"text": "after S-9"}}, {"file": "a.md"}],
@@ -1805,11 +1825,11 @@ mod tests {
         .unwrap();
         let names = types(&["T-1", "T-2"]);
         assert_eq!(
-            point_command(&names, &l, Some("R-2")),
+            point_command(&names, false, &l, Some("R-2")),
             "tyr link -q 'key in [\"T-1\", \"T-2\"]' verifies R-2 --instead-of R-1"
         );
         assert_eq!(
-            point_command(&names[..1], &l, None),
+            point_command(&names[..1], false, &l, None),
             "tyr unlink T-1 verifies R-1"
         );
 

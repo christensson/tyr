@@ -317,9 +317,10 @@ fn places_offered_and_sent() {
     a["fields"] = json!(["key=R-4", "why=One.\nTwo."]);
     a["link"] = json!(["refines=id-S-1"]);
     let name = |id: &str| id.trim_start_matches("id-").to_string();
+    let command = |a: &Value, name: &dyn Fn(&str) -> String| command(a, name, &|n| n == "why");
     assert_eq!(
         command(&a, &name),
-        "tyr create req reqs/a.md --under Tests --first --line 44 --title 'Stay dry' --text 'One.…' -f key=R-4 -f 'why=One.…' -l refines=S-1"
+        "tyr create req reqs/a.md --under Tests --first --line 44 --title 'Stay dry' --text 'One.\nTwo.' -f key=R-4 -f 'why=One.\nTwo.' -l refines=S-1"
     );
     let p = json!({"type": "req", "file": "a.md", "prose": "One.", "line": 3});
     assert_eq!(
@@ -682,7 +683,7 @@ fn a_first_document_is_asked_for() {
     assert!(n.same(&there));
     let a = json!({"type": "need", "file": "reqs/a.md", "doc_title": "Our needs", "title": "Dry"});
     assert_eq!(
-        command(&a, &|id: &str| id.to_string()),
+        command(&a, &|id: &str| id.to_string(), &|_| false),
         "tyr create need reqs/a.md --doc-title 'Our needs' --title Dry"
     );
     let old = json!({"new": n, "page": null, "host": "", "opener": "", "title": "", "text": "",
@@ -939,4 +940,28 @@ fn new_downstream_offers_the_likeliest_first() {
     assert_eq!(n.down_file("sw"), "sw.md");
     assert_eq!(n.down_file("record"), "");
     assert_eq!(n.down_file("decision"), "");
+}
+
+/// <tyr-item id="d08c291f-e20e-453e-bd21-f03cf4664560" type="unittest">
+/// The form of a new item, and that of several items of chosen texts, show the command that
+/// `form_commands_do_what_the_forms_do` runs: every text whole, with its line breaks and quotes,
+/// one that begins with `-` or is only that, a value that begins with `@`, and of several items
+/// each. On Windows the latter names a file, as before.
+/// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_command_holds_every_text_whole() {
+    let (forms, name) = crate::effects::form_commands("create");
+    let shown = |a: &Value| match a["items"].as_array() {
+        Some(items) => items_command("req", "reqs.md", items),
+        None => command(a, &name, &|n| n == "why"),
+    };
+    for (a, shown_then) in &forms {
+        assert_eq!(shown(a), *shown_then);
+    }
+    let (several, _) = forms.last().unwrap();
+    assert_eq!(
+        tyr_core::shell::as_on_windows(|| shown(several)),
+        "tyr create req reqs.md --from items.json   (2 items)"
+    );
 }

@@ -820,6 +820,10 @@ line in it would be another tomorrow.
   lines of what is not finished do, until it is closed: a toast would go while it is read. It is
   kept in the tab (sessionStorage), so that a page loaded again still offers **Undo the split**; the
   server says after each change whether that is possible, and the button goes when it is not.
+- **A form's command** (`effects::command_view`, `.command`; a chapter's form has the same in HTML) is a
+  `pre.cmd` with **Copy** at its right, both gone while there is nothing to do. It is whole (ADR 0075),
+  wraps at any character and scrolls from 10em on, so that the buttons below it stay; it keeps its place while the
+  form is typed in. Where there is no command, why stands in the box, without **Copy**.
 - **Move…** (`moving.rs`, ADR 0051) is a form in the item pane under the actions, as wide as
   it: File, Chapter and Place, each a select under its label (`.move-item`), since a tree of
   headings and a list of places are too much for one; the headings are stepped in by three

@@ -637,6 +637,12 @@ way, but a warning or an error waits until you had time to read it. One you poin
 **Close** takes it away. A text saved with new references or lists gets their words written after
 it, and one notice tells what is left. **Fix what tyr can** in Check writes the text tyr keeps up to date (`tyr check --fix`).
 
+Many forms show the `tyr` command that does the same, with **Copy** beside it. Where the project is
+on Linux or macOS it is whole: a text with all its lines and every one of many items, so that it does what
+the form does when it is pasted into a shell there; a long one scrolls in its box. On Windows a sentence stands
+in its place where its shells can't take the text, such as one of several lines, and the command for items made of
+several chosen paragraphs names a file that you would write first.
+
 ### Add an item
 
 A new item goes under a heading of the document with **New item** beside the heading's

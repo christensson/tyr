@@ -791,17 +791,17 @@ fn body() -> AnyView {
     let command = move || {
         let a = args();
         if let Some(items) = a["items"].as_array() {
-            let (t, f) = (ty.get(), file.get_value());
-            return tyr_core::words!(
-                "tyr create {t} {} --from items.json   ({} items)",
-                tyr_core::api::name_word(&f),
-                items.len()
-            );
+            let cmd = new_item::items_command(&ty.get(), &file.get_value(), items);
+            // On Windows it names a file that is not there.
+            return crate::effects::command_view(Some(cmd), !shell::on_windows());
         }
         let name = |id: &str| {
             crate::finder::known(id).map_or_else(|| id.to_string(), |i| crate::finder::name(&i))
         };
-        new_item::command(&a, &name)
+        let long = |n: &str| fields.with(|f| f.iter().any(|x| x.name == n && x.long()));
+        let placed = st().new.with(|n| n.as_ref().is_none_or(|n| n.at.is_some()));
+        let cmd = placed.then(|| new_item::command(&a, &name, &long));
+        crate::effects::command_view(cmd, true)
     };
     let make = move || {
         if busy.get_untracked() || !missing().is_empty() || untrack(items).is_empty() {
@@ -1468,7 +1468,7 @@ fn body() -> AnyView {
             {crate::effects::part(far_rows)}
             {is_new.then(|| view! { <div class="asked" inner_html=more></div> })}
             {(!is_new).then(|| view! { <div class="asked" inner_html=preview></div> })}
-            <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{crate::effects::part(command)}</pre>
+            {crate::effects::part(command)}
             {crate::effects::part(move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions"
             on:click=move |ev| match target_with(&ev, "data-act").as_deref() {
@@ -2249,30 +2249,30 @@ fn show_answer(sel: String) {
     });
 }
 
-fn first_line(s: &str) -> String {
-    match s.lines().count() {
-        0 | 1 => s.to_string(),
-        _ => format!("{}…", s.lines().next().unwrap_or("")),
-    }
+/// `w` for a POSIX shell. One of the characters that need no quotes begins a comment (`#`), or, in
+/// zsh, stands for the path of a program (`=`), where it is a word's first.
+fn posix(w: &str) -> String {
+    let plain = match w.starts_with(['#', '=']) {
+        true => "",
+        false => "-_./:=,+@%#",
+    };
+    shell::single_quoted(w, plain)
 }
 
 /// `w` as one word for a shell of the computer with the project ([`shell::set_windows`]).
 pub(crate) fn shell_word(w: &str) -> Word {
-    shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%#"))
+    shell::word(w, posix)
 }
 
 /// `flag w`, the word as [`shell_word`] writes it ([`shell::option`]).
 pub(crate) fn option(flag: &str, w: &str) -> Word {
-    shell::option(flag, w, |w| shell::single_quoted(w, "-_./:=,+@%#"))
+    shell::option(flag, w, posix)
 }
 
-/// [`option`] with a text that may have several lines: its first line alone, with `…`, which a POSIX
-/// shell runs all the same; for Windows the whole text, or that there is no command (ADR 0075).
+/// [`option`] of a flag that reads standard input for `-`: a text that is only that has a line
+/// break after it, which tyr doesn't write.
 pub(super) fn text_option(flag: &str, text: &str) -> Word {
-    match shell::on_windows() {
-        true => option(flag, text),
-        false => option(flag, &first_line(text)),
-    }
+    option(flag, if text == "-" { "-\n" } else { text })
 }
 
 #[cfg(test)]

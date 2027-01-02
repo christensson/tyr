@@ -151,7 +151,7 @@ pub(super) struct Shown {
 pub(super) const ASKS: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><div class=\"asked\" data-part=\"heading\"></div><p class=\"muted\" data-part=\"left\"></p>";
 
 /// What stands below the editor of a text.
-const REST: &str = "<div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
+const REST: &str = "<div class=\"does\" role=\"status\" data-part=\"does\"></div><div class=\"command\"><pre class=\"cmd\" data-part=\"cmd\"></pre><span data-part=\"to-copy\"></span></div><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
 
 /// What the form shows of `m`: `files` those it may go to, `there` whether the new path named
 /// is a file that is there, `args` those of what is chosen.
@@ -249,13 +249,8 @@ pub(super) fn shown(
             says + &link_list(&l.links, false)
         }
     };
-    let cmd = args.filter(|_| !m.here()).map(|a| {
-        let mut a = a.clone();
-        if m.kind == Kind::Text {
-            a["add"] = json!("TEXT");
-        }
-        command(&a)
-    });
+    let cmd = args.filter(|_| !m.here()).map(command);
+    let copies = cmd.as_ref().is_some_and(|c| c.text().is_some());
     let cmd = cmd.unwrap_or_default();
     let mut text = |part, html: String| out.parts.push((part, html.clone(), html));
     text("head", escape(&m.title()));
@@ -265,6 +260,16 @@ pub(super) fn shown(
     );
     text("does", does);
     text("cmd", escape(&crate::effects::of_form(&cmd)));
+    text(
+        "to-copy",
+        match copies {
+            true => format!(
+                "<button type=\"button\" class=\"sm\" title=\"Copy the command\" data-copy>{}Copy</button>",
+                crate::icons::html(Icon::Copy)
+            ),
+            false => String::new(),
+        },
+    );
     // The question of Escape and Cancel is beside the buttons, which stay where they are.
     let asks = said == AGAIN;
     text(
@@ -633,6 +638,8 @@ pub fn form() -> AnyView {
             on:click=move |ev| {
                 if crate::itemize::target_with(&ev, "data-cancel").is_some() {
                     out();
+                } else if crate::itemize::target_with(&ev, "data-copy").is_some() {
+                    crate::effects::copy_command(&ev);
                 } else if crate::itemize::target_with(&ev, "data-part").is_some_and(|p| p == "go") {
                     go(ready.get_value());
                 }

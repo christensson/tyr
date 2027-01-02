@@ -293,12 +293,17 @@ fn windows_joined(flag: &str, value: &str) -> Word {
 
 /// `flag value` of a command, `posix` writing the value; on Windows `flag=value` where the value by
 /// itself has no form (`--query=` for `-q`): an empty one, or one that begins with what has to stand in quotes.
+/// Elsewhere so for a value that begins with `-`, which would be read as another flag.
 pub fn option(flag: &str, value: &str, posix: impl FnOnce(&str) -> String) -> Word {
-    let value_word = word(value, posix);
     let long = match flag {
         "-q" => "--query",
         flag => flag,
     };
+    let as_flag = value.len() > 1 && value.starts_with('-') && long.starts_with("--");
+    if as_flag && !on_windows() {
+        return joined(long, value, posix);
+    }
+    let value_word = word(value, posix);
     match value_word.text().is_none() && long.starts_with("--") {
         true => windows_joined(long, value),
         false => crate::words!("{flag} {}", value_word),
