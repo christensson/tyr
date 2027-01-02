@@ -142,6 +142,29 @@ fn a_limited_diff_says_what_else_changed() {
     assert_eq!(one["not_shown"], left);
     assert!(json(&["R-2"]).get("not_shown").is_none());
 
+    // White space beside words that changed, in another line of the text.
+    write_file(
+        p,
+        "a.md",
+        &req(1, "", "It shall hold.\n\nAs  long as asked.", &[]),
+    );
+    assert!(git(p, &["commit", "-qam", "Lines"]));
+    write_file(
+        p,
+        "a.md",
+        &req(1, "", "It shall hold on.\n\nAs long as asked.", &[]),
+    );
+    let also = "\nNot shown: white space of 1 item above, changed too\n";
+    let (code, words) = said(&["R-1", "-w"]);
+    assert!(code == 1 && words.ends_with(also), "{words}");
+    write_file(
+        p,
+        "a.md",
+        &req(1, "", "It shall hold on.\n\nAs  long as asked.", &[]),
+    );
+    let (_, words) = said(&["R-1", "-w"]);
+    assert!(!words.contains("Not shown"), "{words}");
+
     // Nothing changed at all.
     assert!(git(p, &["commit", "-qam", "Second"]));
     assert_eq!(

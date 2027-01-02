@@ -923,10 +923,13 @@ impl<'a> Compare<'a> {
                 this.explain(&mut d, w, &documents);
             }
             let parts = match w.change {
-                ItemChange::Modified => not_shown(w, &d),
+                ItemChange::Modified => not_shown(w, &d, this.asking.opts),
                 // What a new item has besides may matter as much, such as an option it needs.
                 ItemChange::Added => {
-                    for p in not_shown(w, &d).into_iter().filter(|p| p != "key") {
+                    for p in not_shown(w, &d, this.asking.opts)
+                        .into_iter()
+                        .filter(|p| p != "key")
+                    {
                         *out.left_out.of_new.entry(p).or_default() += 1;
                     }
                     Vec::new()

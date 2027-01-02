@@ -172,7 +172,7 @@ Where a link is in both of two versions of an item and has no longer the fingerp
 
 ### What a limited diff leaves out
 
-A diff limited to parts, to fields or by ignoring white space (`only`, `fields`, `ignore_whitespace`) shall not say of an item that it did not change where it did in a part that was not asked for. Of one item it shall say what did not change and what did: `No link of SW-1 changed from 1a2b3c4d to working tree (its text did)`. Of several it shall count the items that changed only in such parts, and those listed that changed there too, and name the parts (`not_shown` in JSON, with what was asked; absent where nothing is left out), those of other projects it compares included. Limited to paths, a diff without a change shall name them: `No item in reqs/ changed`. The terminal UI shall say the same.
+A diff limited to parts, to fields or by ignoring white space (`only`, `fields`, `ignore_whitespace`) shall not say of an item that it did not change where it did in a part that was not asked for. Of one item it shall say what did not change and what did: `No link of SW-1 changed from 1a2b3c4d to working tree (its text did)`. Of several it shall count the items that changed only in such parts, and those listed that changed there too, and name the parts (`not_shown` in JSON, with what was asked; absent where nothing is left out; `white space` where it was ignored and words of the text did not change, or lines beside them differ in it alone), those of other projects it compares included. Limited to paths, a diff without a change shall name them: `No item in reqs/ changed`. The terminal UI shall say the same.
 
 Whether something differs (`--exit-code`, `unchanged` of an item in JSON) shall be told of the parts asked for alone.
 

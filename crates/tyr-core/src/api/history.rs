@@ -1742,10 +1742,18 @@ pub fn log_each(
 ) -> Result<()> {
     check_fields(&models_compared(ws), "compared", &args.fields)?;
     if args.limit == Some(0) {
+        let what = args.item.iter().chain(&args.paths);
+        let words: Vec<crate::shell::Word> = ([crate::shell::Word::plain("tyr log")].into_iter())
+            .chain(what.map(|a| super::name_word(a)))
+            .collect();
         bail!(
             InvalidInput,
-            "a limit of 0 lists no commit: give 1 or more, or for the uncommitted changes alone \
-             a depth of 0 (`tyr log --depth 0`)"
+            "{}",
+            crate::hint!(
+                "a limit of 0 lists no commit: give 1 or more, or for the uncommitted changes \
+                 alone a depth of 0 (`{} --depth 0`)",
+                crate::shell::Word::all(&words)
+            )
         );
     }
     // It would give the same `next` back: no step further.

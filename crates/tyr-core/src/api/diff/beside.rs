@@ -32,14 +32,13 @@ pub(super) fn is_zero(n: &usize) -> bool {
 
 /// Counts what the diffs of a limited comparison leave out.
 pub(super) struct Counting<'a> {
-    sel: &'a Selection<'a>,
     opts: &'a Options,
     found: Beside,
 }
 
 impl<'a> Counting<'a> {
     /// `None` where everything is compared.
-    pub(super) fn of(sel: &'a Selection<'a>, opts: &'a Options) -> Option<Counting<'a>> {
+    pub(super) fn of(sel: &Selection, opts: &'a Options) -> Option<Counting<'a>> {
         if sel.everything() && !opts.ignore_whitespace {
             return None;
         }
@@ -53,7 +52,6 @@ impl<'a> Counting<'a> {
             .map(|(_, name)| name.to_string());
         let asked = named.chain(sel.fields.iter().cloned()).collect();
         Some(Counting {
-            sel,
             opts,
             found: Beside {
                 asked,
@@ -103,7 +101,7 @@ impl<'a> Counting<'a> {
         for w in whole.filter(|w| w.change == ItemChange::Modified) {
             let d = shown.get(&key(&w)).copied();
             let none = unchanged(w.item.clone());
-            let parts = not_shown(&w, d.unwrap_or(&none));
+            let parts = not_shown(&w, d.unwrap_or(&none), self.opts);
             if parts.is_empty() {
                 continue;
             }
@@ -112,11 +110,6 @@ impl<'a> Counting<'a> {
                 false => self.found.items += 1,
             }
             for p in parts {
-                // The text was asked for: only what was to be ignored differs.
-                let p = match p.as_str() {
-                    "text" if self.sel.wants(Part::Text) => "white space".to_string(),
-                    _ => p,
-                };
                 *self.found.parts.entry(p).or_default() += 1;
             }
         }
@@ -127,14 +120,27 @@ impl<'a> Counting<'a> {
     }
 }
 
-/// The parts that changed in `whole` and that `d` does not show, by name.
-pub(super) fn not_shown(whole: &ItemDiff, d: &ItemDiff) -> Vec<String> {
+/// The parts that changed in `whole` and that `d`, made with `opts`, does not show, by name.
+pub(super) fn not_shown(whole: &ItemDiff, d: &ItemDiff, opts: &Options) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if whole.links.len() > d.links.len() {
         out.push("links".into());
     }
-    if whole.text.is_some() && d.text.is_none() {
-        out.push("text".into());
+    if let Some(all) = &whole.text {
+        let changed = |t: &TextDiff| -> usize {
+            let lines = t.hunks.iter().flat_map(|h| &h.lines);
+            lines.filter(|l| l.op != crate::diff::Op::Equal).count()
+        };
+        let same_words = || all.old.split_whitespace().eq(all.new.split_whitespace());
+        match &d.text {
+            None if opts.ignore_whitespace && same_words() => out.push("white space".into()),
+            None => out.push("text".into()),
+            // Beside words that changed, lines of which only the white space did.
+            Some(t) if opts.ignore_whitespace && changed(t) < changed(all) => {
+                out.push("white space".into());
+            }
+            Some(_) => {}
+        }
     }
     out.extend(
         (whole.fields.iter())

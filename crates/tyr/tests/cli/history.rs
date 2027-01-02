@@ -1435,10 +1435,16 @@ fn log_goes_on_where_it_stopped() {
     let j = tyr(p, &["log", "-n", "1", "--next", &zero, "--format", "json"]).json();
     assert_eq!(ids(&j)[..], full[..1], "{j}");
     // A limit of 0 would list nothing either: refused, with what gives that.
-    for args in [&["log", "-n", "0"][..], &["log", "SYS-BRK-1", "-n", "0"]] {
+    for (args, instead) in [
+        (&["log", "-n", "0"][..], "`tyr log --depth 0`"),
+        (
+            &["log", "SYS-BRK-1", "-n", "0"],
+            "`tyr log SYS-BRK-1 --depth 0`",
+        ),
+    ] {
         let r = tyr(p, args);
         assert_eq!((r.code, r.stdout.as_str()), (2, ""), "{args:?}");
-        assert!(r.stderr.contains("`tyr log --depth 0`"), "{}", r.stderr);
+        assert!(r.stderr.contains(instead), "{}", r.stderr);
     }
     let r = tyr(p, &["log", "--depth", "0"]);
     assert!(

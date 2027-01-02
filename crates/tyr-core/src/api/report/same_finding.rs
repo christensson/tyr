@@ -2,13 +2,14 @@
 //! code, its item (by id) or file, and its message without places, where an item is named by its
 //! id, since its key may have changed, or be another item's now.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::api::Workspace;
 use crate::diagnostic::{Code, Diagnostic};
 use crate::graph::{Graph, unique_name};
-use crate::scan::Item;
+use crate::scan::{Item, Link};
 
 /// A finding's identity across two versions: its code, its item or file, and its message.
 pub(super) type Key = (String, String, String);
@@ -24,6 +25,8 @@ pub(super) struct Version<'a> {
     /// The ids that several items of one project have in either version, as `PROJECT:ID`: an item
     /// with one is told by its name too.
     shared: Rc<HashSet<String>>,
+    /// The links of this project by file, line and column, made when a finding asks.
+    links: OnceCell<HashMap<(&'a str, usize, usize), &'a Link>>,
 }
 
 /// The ids that several items of one project have, as `PROJECT:ID` (`:ID` of this project).
@@ -70,27 +73,34 @@ pub(super) fn versions<'a>(a: &'a Workspace, b: &'a Workspace) -> [Version<'a>; 
             means,
             lengths,
             shared: Rc::clone(&shared),
+            links: OnceCell::new(),
         }
     };
     [version(a, &in_a, &in_b), version(b, &in_b, &in_a)]
 }
 
-impl Version<'_> {
+impl<'a> Version<'a> {
     /// The [`Key`] of a finding of this version.
     pub(super) fn key(&self, d: &Diagnostic) -> Key {
         (
             d.code.as_str().to_string(),
             self.subject(d),
-            without_places(&self.message(d)),
+            self.message(d),
         )
     }
 
     /// The finding's item by its id, else its name as given (an item without an id, or one
     /// that shares it, and then with the id), else its file.
     fn subject(&self, d: &Diagnostic) -> String {
-        let Some(name) = &d.item else {
-            return format!("file {}", d.file);
-        };
+        match &d.item {
+            Some(name) => self.item(name),
+            None => format!("file {}", d.file),
+        }
+    }
+
+    /// The item that `name` or `PROJECT:NAME` is in this version: `PROJECT:ID`, with its name
+    /// where several have the id; `name` where it finds none.
+    fn item(&self, name: &str) -> String {
         let found = |pid: &str, items: &[Item], graph: &Graph, n: &str| {
             let id = &items[graph.first_with_id(items, n)?].id;
             let of = format!("{pid}:{id}");
@@ -107,10 +117,11 @@ impl Version<'_> {
             let m = world.member(world.index_of(pid)?)?;
             found(pid, &m.project.items, m.graph, n)
         };
-        (own().or_else(external)).unwrap_or_else(|| name.clone())
+        (own().or_else(external)).unwrap_or_else(|| name.to_string())
     }
 
-    /// The message without what may be said otherwise of the same fault in another version.
+    /// The message without its places and what may be said otherwise of the same fault in another
+    /// version. An id is put in after the places are out: `p/lib:12345678-…` reads as one.
     fn message(&self, d: &Diagnostic) -> String {
         match d.code {
             // The link is missing in both, whatever is said of links that do not count, of
@@ -123,15 +134,42 @@ impl Version<'_> {
                     false => m.find("' needs ").map_or(m, |at| &m[at + 2..]),
                 };
                 let ends = ["; ", " (`tyr link "].iter().filter_map(|e| m.find(e));
-                m[..ends.min().unwrap_or(m.len())].to_string()
+                without_places(&m[..ends.min().unwrap_or(m.len())])
             }
             // As the text writes the link.
-            Code::BrokenLink => crate::check::without_the_advice(&d.message).to_string(),
-            _ => {
-                let m = crate::check::without_the_copy(&d.message);
-                self.by_id(m, names_items(d.code))
+            Code::BrokenLink => without_places(crate::check::without_the_advice(&d.message)),
+            // What the link leads to, here or in another project, as it is written: by its id.
+            Code::SuspectLink
+            | Code::UnreviewedLink
+            | Code::OldFingerprint
+            | Code::LinkToObsolete
+            | Code::LinkOutsideSelection
+            | Code::LinkInsideSelection => self.link(d).unwrap_or_else(|| self.words(d, true)),
+            Code::RefToObsolete => {
+                let name = (d.message.strip_prefix("reference to "))
+                    .and_then(|m| m.strip_suffix(", which is obsolete"));
+                name.map_or_else(|| d.message.clone(), |n| self.item(n))
             }
+            _ => self.words(d, d.code == Code::LinkCycle),
         }
+    }
+
+    /// The words of the message, with ids for names as [`Self::by_id`] puts them in.
+    fn words(&self, d: &Diagnostic, prose: bool) -> String {
+        let m = without_places(crate::check::without_the_copy(&d.message));
+        self.by_id(&m, prose)
+    }
+
+    /// The link that `d` stands at: its type, and the project and id of its target.
+    fn link(&self, d: &Diagnostic) -> Option<String> {
+        let links = self.links.get_or_init(|| {
+            let items = self.ws.project().items.iter();
+            let of = |it: &'a Item| it.links.iter().map(|l| ((&*it.file, l.line, l.col), l));
+            items.flat_map(of).collect()
+        });
+        let l = links.get(&(d.file.as_str(), d.line, d.col))?;
+        let pid = l.project.as_deref().unwrap_or_default();
+        Some(format!("{} {pid}:{}", l.link_type, l.target))
     }
 
     /// `message` with the id of each item in place of its name, where that differs between the
@@ -192,19 +230,6 @@ impl Version<'_> {
 /// Whether a name next to `c` is part of a longer one (`R-1` in `R-12`, `SUB-R-1`, `lib:R-1`).
 fn part_of_a_name(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '#')
-}
-
-/// Whether the words of such a finding name items as tyr names them, and quote nothing that is
-/// written in a file, which may read as a name and mean a value.
-fn names_items(code: Code) -> bool {
-    matches!(
-        code,
-        Code::SuspectLink
-            | Code::UnreviewedLink
-            | Code::OldFingerprint
-            | Code::LinkToObsolete
-            | Code::LinkCycle
-    )
 }
 
 /// `message` with its places taken out: `FILE:LINE[:COL]`, `line N` and a link's line
@@ -386,6 +411,66 @@ mod tests {
             all,
             ["+ invalid-field-value x2", "- invalid-field-value x1"]
         );
+    }
+
+    /// <tyr-item id="8d3f6a12-5b7e-4c90-a1d4-2e9c0b7f4a36" type="unittest">
+    /// An item of another project that a link or a reference leads to is told by its id too: where
+    /// it, or an item here of the same key, only got another key, nothing is introduced or closed;
+    /// where two swap their keys and the link leads to the other, the finding is another one.
+    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_finding_at_a_link_to_another_project_is_of_its_item() {
+        let links = "  - {name: explains, from: note, to: 'p/lib:req', review: true}\n";
+        let own = format!(
+            "id: p/own\nexternals: [{{id: p/lib, path: lib}}]\n{}",
+            model(&types(), links)
+        );
+        let lib = format!("id: p/lib\nitems:\n{}", types());
+        // Items 1 and 2 of the other project, both obsolete, and one here that is called R-1.
+        let there = |one: &str, two: &str| {
+            let old = |n| item(n, "req", " obsolete=\"true\"", "Old.", &[]);
+            [named(old(1), 1, one), named(old(2), 2, two)].concat()
+        };
+        let here = |key: &str, to: usize| {
+            let see = format!(
+                "See <tyr-ref target=\"{}\" project=\"p/lib\"></tyr-ref>.",
+                id(to)
+            );
+            let note = suspect(11, 1)
+                .replace("type=\"explains\"", "project=\"p/lib\" type=\"explains\"")
+                .replace(&id(1), &id(to))
+                .replace("Says.", &see);
+            [named(item(7, "sys", "", "Own.", &[]), 7, key), note].concat()
+        };
+        let base = [
+            ("tyr-model.yaml", own),
+            ("lib/tyr-model.yaml", lib),
+            ("lib/l.md", there("R-1", "R-2")),
+            ("r.md", here("R-1", 1)),
+        ];
+        let Some((all, same)) = compared(&base, &[]) else {
+            return;
+        };
+        assert!(all.is_empty() && same == 3, "{all:?} {same}");
+        for head in [
+            [("r.md", here("R-7", 1)), ("lib/l.md", there("R-1", "R-2"))],
+            [("r.md", here("R-1", 1)), ("lib/l.md", there("R-9", "R-2"))],
+            [("r.md", here("R-1", 1)), ("lib/l.md", there("R-2", "R-1"))],
+        ] {
+            // What the reference should read changed with the key: that one is another one.
+            let (mut all, _) = compared(&base, &head).unwrap();
+            all.retain(|f| !f.contains("stale-ref"));
+            assert!(all.is_empty(), "{all:?} {head:?}");
+        }
+        let other = [("r.md", here("R-1", 2)), ("lib/l.md", there("R-2", "R-1"))];
+        let (all, _) = compared(&base, &other).unwrap();
+        for code in ["link-to-obsolete", "ref-to-obsolete"] {
+            for sign in ["+", "-"] {
+                let want = format!("{sign} {code} R-11");
+                assert!(all.contains(&want), "{want}: {all:?}");
+            }
+        }
     }
 
     /// <tyr-item id="e2a4b7d9-0f5c-4c1b-b8e6-7a3d2c1f9e05" type="unittest">
