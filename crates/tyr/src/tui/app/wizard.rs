@@ -323,7 +323,10 @@ impl App {
             },
         };
         // Read again: the write may have found the document changed.
-        if let Some(s) = &mut w.spot {
+        // A new file chosen for a move stays one: what is there by now was not chosen.
+        if let Some(s) = &mut w.spot
+            && (w.kind != WizardKind::Move || s.outline.is_some())
+        {
             s.read_again(&self.ws);
         }
         if let Some(c) = &mut w.chapter {

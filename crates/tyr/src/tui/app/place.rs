@@ -343,6 +343,10 @@ pub(super) fn same_place(a: &Spot, b: &Spot) -> bool {
     if a.file != b.file || side(a) != side(b) {
         return false;
     }
+    // A new file is no place of a document that was there, nor the other way round.
+    if a.outline.is_some() != b.outline.is_some() {
+        return false;
+    }
     let heading = |s: &Spot, line: usize| {
         let o = s.outline.as_ref()?;
         let h = o.headings().find(|h| h.line == line)?;
@@ -1174,7 +1178,11 @@ impl App {
         }
         // The document whose places are listed may be gone: back to the files.
         let gone = match (&w.prompt, w.answers.last()) {
-            (Prompt::Pick(p), Some(f)) if p.places.first().is_some_and(|r| r.spot.file == *f) => {
+            // One not made yet was never there.
+            (Prompt::Pick(p), Some(f))
+                if (p.places.first())
+                    .is_some_and(|r| r.spot.file == *f && r.spot.outline.is_some()) =>
+            {
                 (!in_root(&self.ws, f).exists()).then(|| f.clone())
             }
             _ => None,
@@ -1234,6 +1242,9 @@ impl App {
         // Chosen in a document that was there: it is not made anew.
         if spot.outline.is_some() && !file.exists() {
             return Err(Stop(format!("{} is gone: nothing moved", spot.file)).into());
+        }
+        if spot.outline.is_none() && file.exists() {
+            anyhow::bail!("{} is there by now: choose a place in it", spot.file);
         }
         let at = spot.args(&self.ws)?;
         let r = tyr_core::api::moving::run(

@@ -11839,11 +11839,14 @@ fn an_equal_heading_never_stands_in_for_one_gone() {
         assert_eq!(cut.matches("### Tests").count(), 1);
         std::fs::write(&file, &cut).unwrap();
         press(&mut app, KeyCode::Enter);
-        let said = match moving {
-            true => app.status.clone(),
-            false => question(&app).2.unwrap_or_default(),
-        };
+        let said = question(&app).2.unwrap_or_default();
         assert!(said.contains(gone), "{said}");
+        if moving {
+            // Nor does the next Enter take another place.
+            assert!(picker(&app).unchosen);
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+        }
         assert_eq!(std::fs::read_to_string(&file).unwrap(), cut);
     }
 

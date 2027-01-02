@@ -1106,7 +1106,8 @@ fn a_move_refused_at_the_write_is_asked_again() {
 /// A move whose files changed before Enter writes to no place that was not chosen: with the
 /// item gone to another document under an equal heading, nothing is chosen there; where the
 /// document chosen may not hold it any more, another one is asked for, and then its place; a
-/// document that is gone closes the question and is not made anew.
+/// document that is gone closes the question and is not made anew, nor is it chosen as a new
+/// file where the lock was held meanwhile. A new file typed stays chosen until it is there.
 /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1176,4 +1177,44 @@ fn a_move_never_goes_where_nobody_chose() {
         app.status
     );
     assert!(!path("plain.md").exists());
+
+    // Gone while the lock was held: the file it would be made anew as is not chosen.
+    write_later(&path("plain.md"), "The lamp glows.\n");
+    app.rescan().unwrap();
+    move_into(&mut app, "reqs/plain.md");
+    press(&mut app, KeyCode::Down);
+    let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+    std::fs::remove_file(path("plain.md")).unwrap();
+    press(&mut app, KeyCode::Enter);
+    drop(held);
+    assert!(question(&app).2.is_some_and(|e| e.contains("write lock")));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    assert!(!path("plain.md").exists());
+    press(&mut app, KeyCode::Esc);
+
+    // A new file, which others change files beside, and then make.
+    act(&mut app, 'm');
+    for _ in 0..2 {
+        press(&mut app, KeyCode::End);
+        press(&mut app, KeyCode::Enter);
+    }
+    answer(&mut app, "reqs/pump.md");
+    let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+    press(&mut app, KeyCode::Enter);
+    drop(held);
+    write_later(
+        &path("system.md"),
+        &format!("{}\nMore.\n", read("system.md")),
+    );
+    assert!(app.files_changed());
+    let into = "into reqs/pump.md, a new file";
+    assert_eq!(picker(&app).current().unwrap().label, into);
+    let theirs = "Their pump.\n";
+    write_later(&path("pump.md"), theirs);
+    press(&mut app, KeyCode::Enter);
+    let said = "reqs/pump.md is there by now: choose a place in it";
+    assert_eq!(question(&app).2.as_deref(), Some(said));
+    assert!(picker(&app).unchosen);
+    assert_eq!(read("pump.md"), theirs);
 }
