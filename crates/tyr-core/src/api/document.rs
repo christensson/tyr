@@ -1260,13 +1260,16 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
     let mut moves: Vec<ChapterMove> = Vec::new();
     let mut steps: Vec<Step> = Vec::new();
     ws.together(|ws| {
+        let mut held = Vec::new();
         for (n, p) in edits.iter().enumerate() {
             let outcome = (files_of(ws, p))
                 .and_then(|files| {
                     (files.iter()).try_for_each(|path| can_change(&ws.project().model, path))
                 })
                 .and_then(|()| {
-                    run_edit_one(ws, p).map_err(|e| {
+                    let (done, hides) = crate::edit::holding(|| run_edit_one(ws, p));
+                    held.extend(hides.into_iter().map(|h| (n, h)));
+                    done.map_err(|e| {
                         crate::Error::new(e.kind, super::flags_as_arguments(&e.message))
                     })
                 });
@@ -1289,6 +1292,9 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                     findings.push(f);
                 }
             }
+        }
+        if let Some((n, h)) = held.into_iter().find(|(_, h)| h.stands()) {
+            return Err(crate::edit::nothing_changed(&what(n), h.error));
         }
         crate::edit::written();
         Ok(())

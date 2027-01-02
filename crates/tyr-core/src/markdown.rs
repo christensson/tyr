@@ -212,6 +212,34 @@ pub(crate) fn heads_and_hidden(text: &str) -> (Vec<HeadingLine<'_>>, Vec<Option<
     (out, hidden)
 }
 
+/// How many comments and code fences of `text` run on past what they were written for: what
+/// nothing closes, or what an end closes that is another's (the line that ends a comment of
+/// several lines has more after it, as an arrow does, or a comment or a fence opens within).
+pub(crate) fn run_on(text: &str) -> usize {
+    let mut out = 0;
+    let mut in_fence: Option<(char, usize)> = None;
+    let mut in_comment = false;
+    for line in text.lines().skip(front_matter_lines(text)) {
+        let starts = line.trim_start().starts_with("<!--");
+        if let Some((c, n)) = in_fence {
+            match fence(line) {
+                Some((c2, n2, "")) if c2 == c && n2 >= n => in_fence = None,
+                Some((c2, n2, _)) if c2 == c && n2 >= n => out += 1,
+                _ => {}
+            }
+        } else if in_comment {
+            let ends = line.contains("-->");
+            in_comment = !ends;
+            out += usize::from(starts || ends && !line.trim_end().ends_with("-->"));
+        } else if starts && line.len() - line.trim_start().len() <= 3 {
+            in_comment = !line.contains("-->");
+        } else {
+            in_fence = fence(line).map(|(c, n, _)| (c, n));
+        }
+    }
+    out + usize::from(in_comment || in_fence.is_some())
+}
+
 /// A setext underline: `=` for level 1, two or more `-` for level 2, indented at most 3.
 pub fn setext_underline(line: &str) -> Option<usize> {
     let t = line.trim();

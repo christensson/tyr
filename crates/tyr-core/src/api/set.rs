@@ -835,7 +835,9 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             crate::edit::replace_text(model, &path, &it.id, &it.title, title, true, true)?;
         }
         let (old, new) = &edits[0];
-        crate::edit::replace_text(model, &path, &it.id, old, new, false, true)
+        let tried = || crate::edit::replace_text(model, &path, &it.id, old, new, false, true);
+        crate::edit::holding(tried)
+            .0
             .map_err(|e| not_in_text(ws, &it, old, e))?;
     }
     let old_text = it.data.clone();
@@ -854,8 +856,12 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             removed: Vec::new(),
         });
     }
+    let mut held = Vec::new();
     for (n, (old, new)) in edits.iter().enumerate() {
-        match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {
+        let edit = || crate::edit::replace_text(model, &path, &it.id, old, new, false, false);
+        let (done, hides) = crate::edit::holding(edit);
+        held.extend(hides.into_iter().map(|h| (n, h)));
+        match done {
             Ok(done) => text_changed |= done,
             // The first write: nothing was changed, which goes without saying.
             Err(e) if n == 0 && args.title.is_none() => return Err(not_in_text(ws, &it, old, e)),
@@ -864,6 +870,9 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
                 return Err(crate::edit::nothing_changed(&names[n], e));
             }
         }
+    }
+    if let Some((n, h)) = held.into_iter().find(|(_, h)| h.stands()) {
+        return Err(crate::edit::nothing_changed(&names[n], h.error));
     }
     for (n, p) in plan.into_iter().enumerate() {
         if written.contains(&n) {

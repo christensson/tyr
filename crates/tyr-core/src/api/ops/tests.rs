@@ -2188,7 +2188,9 @@ fn a_document_of_an_external_is_one_of_its_files() {
 /// heading or an item below it: an item's title, text or field, a new item, text added or
 /// replaced; each names what it would hide, and no file changes. A comment closed on its line or
 /// a later one, one in code or within a line, and one with nothing below it are written as
-/// given; where the document has an open comment already, other writes are none of its.
+/// given; where the document has an open comment already, other writes are none of its. Of
+/// several edits in one call, the last state counts: one may close what another opened. An
+/// item that moves within its file hides what is below its new place.
 /// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
 /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
@@ -2328,6 +2330,66 @@ fn no_write_hides_what_stands_below() {
             "{}",
             e.message
         );
+        // Moved within its file, above what it then hides.
+        let moved = doc.replace("Two.", &format!("Two.{nl}{nl}<!-- x"));
+        if tail.is_empty() {
+            std::fs::write(&path, &moved).unwrap();
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            let args = json!({"items": ["R-2"], "before": "R-1"});
+            let e = find("move").unwrap().run(&mut ws, args).err().unwrap();
+            assert!(e.message.contains(next), "{}", e.message);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), moved);
+        }
+        // A comment around a chapter, its two ends by two edits of a call, in either order.
+        let (start, end) = (
+            json!({"replace": "## Next", "with": "<!--\n## Next"}),
+            json!({"add": "-->", "after": "R-2", "file": "a.md"}),
+        );
+        for edits in [json!([start, end]), json!([end, start])] {
+            let (r, now) = run("edit_doc", json!({"file": "a.md", "edits": edits}));
+            assert!(r.is_ok(), "{edits}: {:?}", r.err());
+            assert!(now.contains(&format!("<!--{nl}## Next")), "{now}");
+        }
+        for (op, args, why) in [
+            (
+                "edit_doc",
+                json!({"file": "a.md", "edits": [
+                    {"replace": "Intro.", "with": "<!-- x"}, {"replace": "# A", "with": "# B"}
+                ]}),
+                "edit 1 of 2: that text would hide",
+            ),
+            // The end of another comment, and an arrow.
+            (
+                "edit_doc",
+                json!({"file": "a.md", "edits": [
+                    {"add": "<!--\ny -->", "after": "R-2"}, {"replace": "Intro.", "with": "<!-- x"}
+                ]}),
+                "edit 2 of 2: that text would hide",
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "edits": [
+                    {"add": "a --> b", "after": "R-2"}, {"replace": "Intro.", "with": "<!-- x"}
+                ]}),
+                "edit 2 of 2: that text would hide",
+            ),
+            (
+                "set",
+                json!({"item": "R-1", "edits": [
+                    {"replace": "One.", "with": "<!-- x\ny"}, {"replace": "y", "with": "z"}
+                ]}),
+                "`edits` entry 1 of 2: that text would hide",
+            ),
+        ] {
+            let (r, now) = run(op, args.clone());
+            let e = r.err().unwrap_or_else(|| panic!("{args} was written"));
+            assert!(e.message.contains(why), "{args}: {}", e.message);
+            assert_eq!(now, doc, "{args}");
+        }
+        let edits =
+            json!([{"replace": "One.", "with": "<!-- x\ny"}, {"replace": "y", "with": "y -->"}]);
+        let (r, now) = run("set", json!({"item": "R-1", "edits": edits}));
+        assert!(r.is_ok() && now.contains("y -->"), "{:?}", r.err());
         // The last text of the document, and its last item's.
         for (op, args) in [
             ("set", json!({"item": "R-2", "text": "<!-- x"})),

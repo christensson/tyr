@@ -184,12 +184,20 @@ fn leaves_list(text: &str, span: &Range<usize>) -> bool {
             .is_some_and(|n| line.get(n..).is_some_and(|t| !t.is_empty()))
     };
     let bullet = |line: Option<&str>| line.is_some_and(|l| l.trim().starts_with(['-', '*', '+']));
+    // The indentation and the delimiter of a numbered entry.
+    let numbered = |line: Option<&str>| {
+        let line = line.unwrap_or("");
+        let text = line.trim_start();
+        let rest = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        (rest.len() < text.len()).then(|| (line.len() - text.len(), rest.chars().next()))
+    };
     let (above, below) = (
         text[..span.start].lines().next_back(),
         text[span.end..].lines().next(),
     );
-    // A number other than 1 starts no list below a line of text.
-    entry(text[span.clone()].lines().next()) && entry(below) && (entry(above) || bullet(below))
+    // A number other than 1 starts no list below a line of text, an entry's neither.
+    let goes_on = bullet(below) || entry(above) && numbered(above) == numbered(below);
+    entry(text[span.clone()].lines().next()) && entry(below) && goes_on
 }
 
 /// Whether taking `span` (whole lines) out of `text` would put a line of prose right below
@@ -807,6 +815,10 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             write_checked(model, to, dest.was()?, &out, check)?;
             write_source(&src, &rest, model, left)?;
         } else {
+            // Below its new place, which the text without it shows.
+            if let Some((_, e)) = dest.hides_below(&out) {
+                return Err(e);
+            }
             src.save_checked(&out, model, check)?;
         }
         return Ok(());

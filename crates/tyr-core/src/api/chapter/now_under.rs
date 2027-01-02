@@ -2,7 +2,7 @@
 //! headings: a heading added, taken out or given another level. They are named, never refused;
 //! what a chapter's move does is said by the move itself ([`super::ChapterMove::takes`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::links::{Change, Step};
 use crate::api::Workspace;
@@ -208,6 +208,8 @@ pub(crate) fn now_under(ws: &Workspace, steps: &[Step], new: Option<&str>) -> Ve
     let mut latest: BTreeMap<String, Vec<Stand>> = BTreeMap::new();
     // What stands elsewhere than before the first step, and where it stood.
     let mut moved: BTreeMap<(String, usize), Was> = BTreeMap::new();
+    // The headings that an edit made: they stood nowhere.
+    let mut made: BTreeSet<(String, usize)> = BTreeSet::new();
     for step in steps {
         let Some(c) = Carried::new(ws, step) else {
             return Vec::new();
@@ -240,6 +242,18 @@ pub(crate) fn now_under(ws: &Workspace, steps: &[Step], new: Option<&str>) -> Ve
                 }
             }
         }
+        let kept: BTreeSet<&(String, usize)> = c.to.values().collect();
+        let mut new: BTreeSet<(String, usize)> = (c.now.iter())
+            .flat_map(|(f, all)| (0..all.len()).map(|n| (f.clone(), n)))
+            .filter(|at| !kept.contains(at))
+            .collect();
+        for at in std::mem::take(&mut made) {
+            match c.was.contains_key(&at.0) {
+                true => new.extend(c.to.get(&at).cloned()),
+                false => drop(new.insert(at)),
+            }
+        }
+        made = new;
         moved.extend(then);
         latest.extend(c.now);
     }
@@ -247,7 +261,7 @@ pub(crate) fn now_under(ws: &Workspace, steps: &[Step], new: Option<&str>) -> Ve
     for (file, n) in moved.keys() {
         let all = &latest[file];
         let s = &all[*n];
-        if new.is_some() && s.id.as_deref() == new {
+        if new.is_some() && s.id.as_deref() == new || made.contains(&(file.clone(), *n)) {
             continue;
         }
         let key = (file.as_str(), s.under);
@@ -360,6 +374,13 @@ mod tests {
             (replace("## Next", "Words.\n\n## Next\n\nMore."), &[]),
             (replace("Intro.", "Other."), &[]),
             (add("## End", "after", "Next"), &[]),
+            // A heading of the same call stood nowhere before.
+            (
+                json!({"edits": [
+                    add("# New\n\n## Part", "after", "R-8"), replace("# New", "Words."),
+                ]}),
+                &[],
+            ),
             // A second one of the same name.
             (
                 add("### Sub", "after", "R-6"),

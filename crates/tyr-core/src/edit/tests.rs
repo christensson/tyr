@@ -2016,6 +2016,13 @@ fn a_deleted_entry_leaves_its_list_tight() {
         (format!("Above.\n{}Below.\n", own("")), "Above.\n\nBelow.\n"),
         // Not an entry: the list's text and the line below stay apart.
         (format!("- a\n{}Below.\n", own("")), "- a\n\nBelow.\n"),
+        (format!("- a\n  1. {}  2. c\n", own("")), "- a\n\n  2. c\n"),
+        (format!("- a\n{}2. c\n", own("1. ")), "- a\n\n2. c\n"),
+        (format!("1) a\n{}3. c\n", own("2. ")), "1) a\n\n3. c\n"),
+        (
+            format!("- a\n  1. b\n  {}  3. c\n", own("2. ")),
+            "- a\n  1. b\n  3. c\n",
+        ),
         // A number below words starts no list, and a lone `-` would make them a heading.
         (format!("Words.\n{}3. c\n", own("2. ")), "Words.\n\n3. c\n"),
         (format!("Words.\n{}-\n", own("- ")), "Words.\n\n-\n"),

@@ -819,8 +819,26 @@ impl Doc {
         if let Some(e) = self.code_changed(new_text, model) {
             return Err(e);
         }
-        if let Some(e) = self.hides_below(new_text) {
-            return Err(e);
+        if let Some((hidden, e)) = self.hides_below(new_text) {
+            use crate::markdown::{Hidden, run_on};
+            let before = run_on(&self.text);
+            let held = |h: &mut Option<Vec<Held>>| match h {
+                Some(all) if hidden != Hidden::FrontMatter => {
+                    let (path, error) = (self.path.clone(), e.clone());
+                    all.push(Held {
+                        path,
+                        error,
+                        before,
+                    });
+                    true
+                }
+                _ => false,
+            };
+            // Around it on purpose: a comment whose end stands below it already.
+            let closed = hidden == Hidden::Comment && run_on(new_text) <= before;
+            if !closed && !HELD.with_borrow_mut(held) {
+                return Err(e);
+            }
         }
         let held = |text: &str| crate::scan::conflicts(text, None, &*self.format);
         let (before, after) = (held(&self.text), held(new_text));
@@ -845,7 +863,7 @@ impl Doc {
     /// Why `new_text` would hide what stands unchanged below the change in a Markdown document:
     /// a comment, a code fence or front matter that it leaves open runs on over a heading, or a
     /// comment over an item.
-    fn hides_below(&self, new_text: &str) -> Option<crate::Error> {
+    fn hides_below(&self, new_text: &str) -> Option<(crate::markdown::Hidden, crate::Error)> {
         use crate::markdown::{Hidden, heads_and_hidden};
         if !self.layout.markdown || self.text == new_text {
             return None;
@@ -866,7 +884,7 @@ impl Doc {
         };
         let close = "close its comment (`-->`) or code fence";
         if let Some((t, in_)) = heads.iter().find_map(|(k, _, t)| Some((t, newly(*k)?))) {
-            return Some(match in_ {
+            let e = match in_ {
                 Hidden::FrontMatter => err!(
                     InvalidInput,
                     "that text would make the heading '{t}' below it part of front matter: do not start the document with `---`"
@@ -875,16 +893,18 @@ impl Doc {
                     InvalidInput,
                     "that text would hide the heading '{t}' below it: {close}"
                 ),
-            });
+            };
+            return Some((in_, e));
         }
         let line = |at: usize| self.text[..at].matches('\n').count();
         let item = (self.parsed.raw.iter())
             .find(|r| newly(line(r.open.start)) == Some(Hidden::Comment))?;
-        Some(err!(
+        let e = err!(
             InvalidInput,
             "that text would hide the item {} below it: {close}",
             crate::scan::short_id(item.attr("id").unwrap_or_default())
-        ))
+        );
+        Some((Hidden::Comment, e))
     }
 
     /// Why `new_text` would change the file's code ([`leaving::code_differs`]), and what to
@@ -977,6 +997,36 @@ pub(crate) struct Handed {
 /// How many handed parses a thread keeps: an edit writes one file, a move two, a change of
 /// many items every file they are in.
 const HANDED_LEN: usize = 256;
+
+thread_local! {
+    /// What an edit of several hides below it ([`holding`]); `None` outside of them.
+    static HELD: std::cell::RefCell<Option<Vec<Held>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A refusal of an edit that leaves a comment or a code fence open, which a later edit of the
+/// same call may close.
+pub(crate) struct Held {
+    path: PathBuf,
+    pub error: crate::Error,
+    /// [`crate::markdown::run_on`] of the file before that edit.
+    before: usize,
+}
+
+impl Held {
+    /// Whether it stands after the last edit.
+    pub fn stands(&self) -> bool {
+        let now = crate::store::read_string(&self.path);
+        now.is_ok_and(|t| crate::markdown::run_on(&t) > self.before)
+    }
+}
+
+/// `edit`, one of several in a call, with what it is to be refused for unless the others mend
+/// it ([`Held::stands`]).
+pub(crate) fn holding<T>(edit: impl FnOnce() -> T) -> (T, Vec<Held>) {
+    let outer = HELD.replace(Some(Vec::new()));
+    let out = edit();
+    (out, HELD.replace(outer).unwrap_or_default())
+}
 
 thread_local! {
     static HANDED: std::cell::RefCell<std::collections::VecDeque<(PathBuf, Handed)>> =
